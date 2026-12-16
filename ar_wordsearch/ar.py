@@ -159,7 +159,8 @@ class ARRenderer:
         if delta < 3.0:
             alpha = 0.30
         elif delta < 18.0:
-            alpha = self.config.pose_ema_alpha
+            # alpha = self.config.pose_ema_alpha
+            alpha = 0.65
         else:
             alpha = 0.92
 

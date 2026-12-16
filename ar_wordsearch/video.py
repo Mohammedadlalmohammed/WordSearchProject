@@ -88,11 +88,11 @@ class VideoSource:
         self._open_source(source)
 
     def _open_source(self, source: Union[int, str, Path]) -> None:
-        if isinstance(source, int) or (isinstance(source, str) and source.strip().isdigit()):
-            cam_idx = int(source)
+        if True:# isinstance(source, int) or (isinstance(source, str) and source.strip().isdigit()):
+            cam_idx = source
             self.mode = "camera"
             self.is_live = True
-            cap = cv2.VideoCapture(cam_idx, cv2.CAP_DSHOW)
+            cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
             if not cap.isOpened():
                 cap.release()
                 cap = cv2.VideoCapture(cam_idx)

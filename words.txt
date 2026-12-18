@@ -1,8 +1,9 @@
-stood
-wrote
-heard
-were
-bought
-had
-visited
-sat
+CAMERA
+PIXEL
+KERNEL
+FILTER
+CORNER
+VISION
+MATRIX
+EDGE
+ROBOT

@@ -47,6 +47,7 @@ def _isolate_and_normalize_glyph(
     canvas_size: int,
     inner_box: int,
     apply_soft_blur: bool = True,
+    min_area_frac: float = 0.012,
 ) -> GlyphFeatures:
     """Isolate main letter via Connected Components, compute secondary features, and normalize size/position."""
     ph, pw = bin_patch.shape[:2]
@@ -66,7 +67,7 @@ def _isolate_and_normalize_glyph(
         )
 
     patch_area = float(ph * pw)
-    min_area = max(4, int(0.012 * patch_area))
+    min_area = max(4, int(min_area_frac * patch_area))
     cx_mid, cy_mid = pw * 0.5, ph * 0.5
 
     # Score candidate components (favor central, substantial area; reject frame-border lines)
@@ -222,30 +223,30 @@ def _apply_secondary_disambiguation(
         if holes_reliable:
             exp_h = EXPECTED_HOLES.get(ch, 0)
             if feat.holes == exp_h:
-                score += 0.045
+                score += 0.035
             else:
-                score -= 0.075
+                score -= 0.055
 
         # 2. Aspect ratio priors for I vs L / M / W
         ar = feat.aspect_ratio
         if ch == "I":
             if ar <= 0.42:
-                score += 0.045
+                score += 0.04
             elif ar >= 0.62:
-                score -= 0.085
+                score -= 0.08
         elif ch == "L":
             if ar <= 0.34:
-                score -= 0.065
+                score -= 0.06
         elif ch in ("M", "W"):
             if ar <= 0.54:
-                score -= 0.065
+                score -= 0.06
 
-        # 3. D vs O/Q (left edge straightness)
-        if feat.left_edge_straightness >= 0.84:
+        # 3. D vs O/Q (strict straight left edge so bold/blurred 'O' is not misclassified as 'D')
+        if feat.left_edge_straightness >= 0.94:
             if ch == "D":
-                score += 0.035
+                score += 0.03
             elif ch in ("O", "Q"):
-                score -= 0.035
+                score -= 0.025
 
         # 4. Q vs O (bottom-right tail excess)
         if feat.bottom_right_excess >= 0.055:
@@ -539,6 +540,7 @@ class LetterReader:
         search_engine: WordSearchEngine,
         allow_tolerant: bool = True,
         use_secondary_features: bool = True,
+        free_path: bool = False,
     ) -> Tuple[List[List[CellPrediction]], List[WordMatchResult], int]:
         """Try all 4 rotations (0, 90, 180, 270 deg) and select orientation by found words.
 
@@ -556,7 +558,7 @@ class LetterReader:
                 rot_img, rot_rows, rot_cols, use_secondary_features=use_secondary_features
             )
             matches_rot = search_engine.search_all(
-                preds_rot, words, allow_tolerant=allow_tolerant
+                preds_rot, words, allow_tolerant=allow_tolerant, free_path=free_path
             )
 
             exact_count = sum(1 for m in matches_rot if m.found and not m.uncertain)

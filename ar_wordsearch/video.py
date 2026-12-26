@@ -16,6 +16,31 @@ import numpy as np
 from .config import VideoConfig
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
+STREAM_PREFIXES = ("http://", "https://", "rtsp://", "rtsps://", "udp://")
+
+
+def list_available_cameras(max_index: int = 5) -> List[int]:
+    """Probe camera indices ``0..max_index-1`` and return those that deliver a frame."""
+    available: List[int] = []
+    prev_level = cv2.getLogLevel() if hasattr(cv2, "getLogLevel") else None
+    if hasattr(cv2, "setLogLevel"):
+        cv2.setLogLevel(0)
+    try:
+        for idx in range(max_index):
+            for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
+                cap = cv2.VideoCapture(idx, backend)
+                if cap.isOpened():
+                    ok, frame = cap.read()
+                    cap.release()
+                    if ok and frame is not None:
+                        available.append(idx)
+                        break
+                else:
+                    cap.release()
+    finally:
+        if prev_level is not None and hasattr(cv2, "setLogLevel"):
+            cv2.setLogLevel(prev_level)
+    return available
 
 
 def _natural_sort_key(path: Path) -> List[Union[int, str]]:
@@ -88,19 +113,42 @@ class VideoSource:
         self._open_source(source)
 
     def _open_source(self, source: Union[int, str, Path]) -> None:
-        if True:# isinstance(source, int) or (isinstance(source, str) and source.strip().isdigit()):
-            cam_idx = source
+        if isinstance(source, int) or (isinstance(source, str) and source.strip().isdigit()):
+            cam_idx = int(source)
             self.mode = "camera"
             self.is_live = True
-            cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
-            if not cap.isOpened():
-                cap.release()
-                cap = cv2.VideoCapture(cam_idx)
-            if not cap.isOpened():
-                raise RuntimeError(f"Could not open camera index {cam_idx}")
+            cap: Optional[cv2.VideoCapture] = None
+            for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
+                cand = cv2.VideoCapture(cam_idx, backend)
+                if cand.isOpened():
+                    cap = cand
+                    break
+                cand.release()
+            if cap is None:
+                raise RuntimeError(
+                    f"Could not open camera index {cam_idx}. "
+                    "Try --list-cameras, another index (e.g. --source 1), or a phone IP stream URL (http://...)."
+                )
+            # Prefer MJPG + minimal buffer for low-latency 1280x720@30fps on USB webcams
+            cap.set(cv2.CAP_PROP_FOURCC, float(cv2.VideoWriter_fourcc(*"MJPG")))
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1.0)
             if self.target_size is not None:
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(self.target_size[0]))
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self.target_size[1]))
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            self.source_fps = fps if fps and fps > 1.0 else 30.0
+            self._cap = cap
+            return
+
+        if isinstance(source, str) and source.strip().lower().startswith(STREAM_PREFIXES):
+            url = source.strip()
+            self.mode = "stream"
+            self.is_live = True
+            cap = cv2.VideoCapture(url)
+            if not cap.isOpened():
+                cap.release()
+                raise RuntimeError(f"Could not open live camera stream URL: {url}")
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1.0)
             fps = cap.get(cv2.CAP_PROP_FPS)
             self.source_fps = fps if fps and fps > 1.0 else 30.0
             self._cap = cap
@@ -143,10 +191,17 @@ class VideoSource:
         """Read next frame, optionally normalized to target_size."""
         frame: Optional[np.ndarray] = None
 
-        if self.mode in ("camera", "video"):
+        if self.mode in ("camera", "stream", "video"):
             assert self._cap is not None
             ok, frame = self._cap.read()
-            if not ok and self.mode == "video" and self.loop:
+            if not ok and self.mode in ("camera", "stream"):
+                # Tolerate brief USB/Wi-Fi dropped frames on live cameras
+                for _ in range(5):
+                    time.sleep(0.02)
+                    ok, frame = self._cap.read()
+                    if ok and frame is not None:
+                        break
+            elif not ok and self.mode == "video" and self.loop:
                 self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ok, frame = self._cap.read()
             if not ok or frame is None:

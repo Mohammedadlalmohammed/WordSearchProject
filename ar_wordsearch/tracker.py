@@ -115,13 +115,16 @@ def _seed_lk_points_in_grid(
     return pts.astype(np.float32)
 
 
-def _patch_ncc(p_ref: np.ndarray, p_cur: np.ndarray) -> float:
-    p_ref_zm = p_ref - p_ref.mean()
-    p_cur_zm = p_cur - p_cur.mean()
-    denom = float(np.linalg.norm(p_ref_zm) * np.linalg.norm(p_cur_zm))
-    if denom < 1e-3:
-        return 0.0 if float(p_ref.std()) > 12.0 else 1.0
-    return float(np.sum(p_ref_zm * p_cur_zm) / denom)
+def _prep_occ_norm(gray: np.ndarray, rows: int, cols: int, sub_cs: int = 16) -> np.ndarray:
+    """Downscale warped grid to sub_cs px/cell and apply fast background illumination division."""
+    sw = cols * sub_cs
+    sh = rows * sub_cs
+    small = cv2.resize(gray, (sw, sh), interpolation=cv2.INTER_AREA)
+    k = max(15, int(min(sh, sw) * 0.16) | 1)
+    bg = cv2.blur(small, (k, k))
+    bg = np.maximum(bg, 1)
+    norm = cv2.divide(small, bg, scale=255.0)
+    return norm.astype(np.float32)
 
 
 def _compute_cell_occlusion_and_similarity(
@@ -131,52 +134,61 @@ def _compute_cell_occlusion_and_similarity(
     cols: int,
     cell_size: int,
     corr_thresh: float,
+    ref_norm_small: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, float]:
-    """Compare current warped grid vs clean reference warped grid per cell via zero-mean NCC.
+    """Compare current warped grid vs clean reference warped grid per cell via fast vectorized NCC.
 
     Checks full cell and 4 directional halves so even partially occluded boundary cells
     stop AR drawing before overlapping a hand or pen.
     Returns (occluded_mask[rows, cols], median_cell_ncc).
     """
-    ref_norm = FramePreprocessor.background_normalization(ref_warped_gray, kernel_scale=0.16)
-    cur_norm = FramePreprocessor.background_normalization(curr_warped_gray, kernel_scale=0.16)
+    sub_cs = 16
+    if ref_norm_small is None:
+        ref_norm = _prep_occ_norm(ref_warped_gray, rows, cols, sub_cs)
+    else:
+        ref_norm = ref_norm_small
+    cur_norm = _prep_occ_norm(curr_warped_gray, rows, cols, sub_cs)
 
-    occ = np.zeros((rows, cols), dtype=bool)
-    corrs: List[float] = []
-    pad = max(2, cell_size // 10)
+    pad = 1
+    inner = sub_cs - 2 * pad
+    # Reshape to (rows, cols, inner, inner) for vectorized NCC across all cells
+    ref_blocks = (
+        ref_norm.reshape(rows, sub_cs, cols, sub_cs)
+        .transpose(0, 2, 1, 3)[:, :, pad : sub_cs - pad, pad : sub_cs - pad]
+    )
+    cur_blocks = (
+        cur_norm.reshape(rows, sub_cs, cols, sub_cs)
+        .transpose(0, 2, 1, 3)[:, :, pad : sub_cs - pad, pad : sub_cs - pad]
+    )
 
-    for r in range(rows):
-        y0 = r * cell_size + pad
-        y1 = (r + 1) * cell_size - pad
-        ym = (y0 + y1) // 2
-        for c in range(cols):
-            x0 = c * cell_size + pad
-            x1 = (c + 1) * cell_size - pad
-            xm = (x0 + x1) // 2
-            p_ref = ref_norm[y0:y1, x0:x1].astype(np.float32)
-            p_cur = cur_norm[y0:y1, x0:x1].astype(np.float32)
+    ref_zm = ref_blocks - ref_blocks.mean(axis=(2, 3), keepdims=True)
+    cur_zm = cur_blocks - cur_blocks.mean(axis=(2, 3), keepdims=True)
+    ref_std = ref_zm.std(axis=(2, 3))
+    denom = np.sqrt((ref_zm ** 2).sum(axis=(2, 3)) * (cur_zm ** 2).sum(axis=(2, 3)))
+    num = (ref_zm * cur_zm).sum(axis=(2, 3))
 
-            ncc = _patch_ncc(p_ref, p_cur)
-            corrs.append(ncc)
-            if ncc < corr_thresh:
-                occ[r, c] = True
-                continue
+    nccs = np.where(denom > 1e-3, num / np.maximum(denom, 1e-3), np.where(ref_std > 12.0, 0.0, 1.0))
+    occ = nccs < corr_thresh
 
-            # Partial-occlusion guard on boundary cells: check 4 halves when half contains letter ink
-            halves = (
-                (slice(None), slice(0, xm - x0)),
-                (slice(None), slice(xm - x0, None)),
-                (slice(0, ym - y0), slice(None)),
-                (slice(ym - y0, None), slice(None)),
-            )
-            for sy, sx in halves:
-                hr = p_ref[sy, sx]
-                hc = p_cur[sy, sx]
-                if hr.size > 0 and float(hr.std()) > 16.0 and _patch_ncc(hr, hc) < 0.25:
-                    occ[r, c] = True
-                    break
+    # Vectorized 4-half partial-occlusion guard on boundary cells
+    hm = inner // 2
+    for sy, sx in (
+        (slice(None), slice(0, hm)),
+        (slice(None), slice(hm, None)),
+        (slice(0, hm), slice(None)),
+        (slice(hm, None), slice(None)),
+    ):
+        rh = ref_blocks[:, :, sy, sx]
+        ch = cur_blocks[:, :, sy, sx]
+        rz = rh - rh.mean(axis=(2, 3), keepdims=True)
+        cz = ch - ch.mean(axis=(2, 3), keepdims=True)
+        rs = rz.std(axis=(2, 3))
+        hd = np.sqrt((rz ** 2).sum(axis=(2, 3)) * (cz ** 2).sum(axis=(2, 3)))
+        hn = (rz * cz).sum(axis=(2, 3))
+        h_ncc = np.where(hd > 1e-3, hn / np.maximum(hd, 1e-3), np.where(rs > 10.0, 0.0, 1.0))
+        occ |= (rs > 12.0) & (h_ncc < 0.35)
 
-    median_ncc = float(np.median(corrs)) if corrs else 1.0
+    median_ncc = float(np.median(nccs)) if nccs.size > 0 else 1.0
     return occ, median_ncc
 
 
@@ -193,9 +205,20 @@ class TrackingStateMachine:
     ) -> None:
         self.config = config
         self.words = list(words)
+        if config.language == "ar" and config.grid.warp_cell_size < 64:
+            config.grid.warp_cell_size = 64
         self.grid_detector = grid_detector or GridDetector(config.grid)
-        self.letter_reader = letter_reader or LetterReader(config.ocr)
-        self.search_engine = search_engine or WordSearchEngine(config.ocr)
+        if letter_reader is not None:
+            self.letter_reader = letter_reader
+        elif config.language == "ar":
+            from .ocr_arabic import ArabicLetterReader
+
+            self.letter_reader = ArabicLetterReader(config.ocr)  # type: ignore[assignment]
+        else:
+            self.letter_reader = LetterReader(config.ocr)
+        self.search_engine = search_engine or WordSearchEngine(
+            config.ocr, lang=config.language
+        )
 
         self._orb = cv2.ORB_create(nfeatures=400)
         self._bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
@@ -229,6 +252,7 @@ class TrackingStateMachine:
 
         # Reference keyframe data for zero-drift tracking & occlusion / sheet-swap checks
         self._ref_warped_gray: Optional[np.ndarray] = None
+        self._ref_occ_norm_small: Optional[np.ndarray] = None
         self._ref_orb_kp: Optional[List[cv2.KeyPoint]] = None
         self._ref_orb_desc: Optional[np.ndarray] = None
 
@@ -522,9 +546,11 @@ class TrackingStateMachine:
                         self.words,
                         self.search_engine,
                         allow_tolerant=True,
+                        free_path=(self.config.search_mode == "freepath"),
                     )
                     self._best_rot_k = best_rot_k
                     self._ref_warped_gray = det.warped_gray.copy()
+                    self._ref_occ_norm_small = None
                     self._predictions = preds
                     self._word_matches = matches
                     self._last_char_matrix = tuple(
@@ -607,9 +633,11 @@ class TrackingStateMachine:
                             self.words,
                             self.search_engine,
                             allow_tolerant=True,
+                            free_path=(self.config.search_mode == "freepath"),
                         )
                         self._best_rot_k = best_rot_k
                         self._ref_warped_gray = warped_gray.copy()
+                        self._ref_occ_norm_small = None
                     else:
                         # Subsequent voting frames reuse determined orientation
                         from .ocr import _rotate_coords_to_canonical, _rotate_image
@@ -657,7 +685,10 @@ class TrackingStateMachine:
                             # all 8 directions are invariant to 90-degree rotations!
                             # AND cell coordinates remain directly in canonical space!
                             self._word_matches = self.search_engine.search_all(
-                                voted_preds, self.words, allow_tolerant=True
+                                voted_preds,
+                                self.words,
+                                allow_tolerant=True,
+                                free_path=(self.config.search_mode == "freepath"),
                             )
                             self._last_char_matrix = char_matrix
                             self._results_version += 1
@@ -702,6 +733,10 @@ class TrackingStateMachine:
                 is_blurred = blur_score < self.config.video.blur_laplacian_threshold
 
                 if self._ref_warped_gray is not None and not is_blurred:
+                    if self._ref_occ_norm_small is None:
+                        self._ref_occ_norm_small = _prep_occ_norm(
+                            self._ref_warped_gray, self._rows, self._cols, sub_cs=16
+                        )
                     occ_mask, median_ncc = _compute_cell_occlusion_and_similarity(
                         self._ref_warped_gray,
                         warped_curr,
@@ -709,6 +744,7 @@ class TrackingStateMachine:
                         self._cols,
                         self._cell_size,
                         self.config.tracker.occlusion_corr_thresh,
+                        ref_norm_small=self._ref_occ_norm_small,
                     )
                     occ_ratio = float(occ_mask.mean())
 

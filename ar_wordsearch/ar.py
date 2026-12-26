@@ -28,19 +28,28 @@ class ARRenderer:
         self._cached_version: int = -1
         self._cached_occ_bytes: Optional[bytes] = None
         self._cached_shape: Tuple[int, int] = (0, 0)
+        self._cached_path_idx: int = -1
         self._overlay_bgr: Optional[np.ndarray] = None
         self._overlay_alpha: Optional[np.ndarray] = None
         self._word_colors: Dict[str, Tuple[int, int, int]] = {}
         self._smoothed_grid_corners: Optional[np.ndarray] = None
         self._last_results_version: int = -1
+        self.active_path_index: int = 0
+
+    def cycle_path(self) -> int:
+        """Advance to next alternative free-path match (B2 'n' key)."""
+        self.active_path_index += 1
+        return self.active_path_index
 
     def reset(self) -> None:
         self._cached_version = -1
         self._cached_occ_bytes = None
+        self._cached_path_idx = -1
         self._overlay_bgr = None
         self._overlay_alpha = None
         self._smoothed_grid_corners = None
         self._last_results_version = -1
+        self.active_path_index = 0
 
     def _assign_word_colors(self, words: Sequence[str]) -> None:
         palette = self.config.palette_bgr
@@ -76,22 +85,35 @@ class ARRenderer:
             if not occs:
                 continue
 
-            for occ in occs:
+            # B2 free-path: display ONE active path at a time (cycled via 'n' key)
+            is_free = occs[0].direction_name == "FREE"
+            to_draw = [occs[self.active_path_index % len(occs)]] if is_free else occs
+
+            for occ in to_draw:
                 if not occ.cells:
                     continue
-                p0_r, p0_c = occ.cells[0]
-                p1_r, p1_c = occ.cells[-1]
-                pt0 = (int(round((p0_c + 0.5) * cell_size)), int(round((p0_r + 0.5) * cell_size)))
-                pt1 = (int(round((p1_c + 0.5) * cell_size)), int(round((p1_r + 0.5) * cell_size)))
+                pts = [
+                    (
+                        int(round((c + 0.5) * cell_size)),
+                        int(round((r + 0.5) * cell_size)),
+                    )
+                    for r, c in occ.cells
+                ]
 
-                # Draw single-word stroke onto temporary mask so overlapping colors blend cleanly
                 stroke_mask = np.zeros((out_h, out_w), dtype=np.uint8)
-                cv2.line(stroke_mask, pt0, pt1, 255, thickness=thickness, lineType=cv2.LINE_AA)
-                cv2.circle(stroke_mask, pt0, radius, 255, thickness=-1, lineType=cv2.LINE_AA)
-                cv2.circle(stroke_mask, pt1, radius, 255, thickness=-1, lineType=cv2.LINE_AA)
+                if is_free and len(pts) >= 2:
+                    poly_thick = max(6, int(round(cell_size * min(0.42, self.config.line_thickness_ratio))))
+                    poly_rad = max(4, poly_thick // 2)
+                    arr = np.array(pts, dtype=np.int32).reshape(-1, 1, 2)
+                    cv2.polylines(stroke_mask, [arr], False, 255, thickness=poly_thick, lineType=cv2.LINE_AA)
+                    for pt in pts:
+                        cv2.circle(stroke_mask, pt, poly_rad, 255, thickness=-1, lineType=cv2.LINE_AA)
+                else:
+                    cv2.line(stroke_mask, pts[0], pts[-1], 255, thickness=thickness, lineType=cv2.LINE_AA)
+                    cv2.circle(stroke_mask, pts[0], radius, 255, thickness=-1, lineType=cv2.LINE_AA)
+                    cv2.circle(stroke_mask, pts[-1], radius, 255, thickness=-1, lineType=cv2.LINE_AA)
 
                 mask_bool = stroke_mask > 0
-                # Blend color softly where multiple words intersect
                 existing = alpha > 0
                 inter = mask_bool & existing
                 fresh = mask_bool & (~existing)
@@ -102,6 +124,27 @@ class ARRenderer:
                         + 0.5 * np.array(color, dtype=np.float32)
                     ).astype(np.uint8)
                 alpha = np.maximum(alpha, ((stroke_mask.astype(np.float32) / 255.0) * alpha_val).astype(np.uint8))
+
+                # B2 directional arrow + numbered step badges showing free-path order
+                if is_free and len(pts) >= 2:
+                    cv2.arrowedLine(
+                        bgr, pts[-2], pts[-1], (255, 255, 255), thickness=2, tipLength=0.35, line_type=cv2.LINE_AA
+                    )
+                    cv2.arrowedLine(
+                        alpha, pts[-2], pts[-1], min(255, alpha_val + 115), thickness=2, tipLength=0.35, line_type=cv2.LINE_AA
+                    )
+                    badge_r = max(7, int(cell_size * 0.22))
+                    for step_i, pt in enumerate(pts, start=1):
+                        bx = pt[0] - int(cell_size * 0.24)
+                        by = pt[1] - int(cell_size * 0.24)
+                        cv2.circle(bgr, (bx, by), badge_r, color, -1, cv2.LINE_AA)
+                        cv2.circle(bgr, (bx, by), badge_r, (255, 255, 255), 1, cv2.LINE_AA)
+                        cv2.circle(alpha, (bx, by), badge_r, 235, -1, cv2.LINE_AA)
+                        label = str(step_i)
+                        fscale = 0.34 if len(label) == 1 else 0.27
+                        cv2.putText(
+                            bgr, label, (bx - 4 * len(label), by + 4), cv2.FONT_HERSHEY_SIMPLEX, fscale, (255, 255, 255), 1, cv2.LINE_AA
+                        )
 
                 # Mark uncertain substituted cells with a subtle ring
                 if occ.uncertain and occ.substitutions:
@@ -159,8 +202,7 @@ class ARRenderer:
         if delta < 3.0:
             alpha = 0.30
         elif delta < 18.0:
-            # alpha = self.config.pose_ema_alpha
-            alpha = 0.65
+            alpha = self.config.pose_ema_alpha
         else:
             alpha = 0.92
 
@@ -235,12 +277,20 @@ class ARRenderer:
                 continue
 
             m = match_by_word.get(word)
+            is_ascii = all(ord(ch) < 128 for ch in word)
+            display_word = word if is_ascii else f"W{idx + 1}"
             if m is not None and m.found:
                 w_color = self._word_colors.get(
                     word, self.config.palette_bgr[idx % len(self.config.palette_bgr)]
                 )
                 cv2.circle(canvas, (x + 6, y - 6), 6, w_color, -1, cv2.LINE_AA)
-                label = f"{word} (?)" if m.uncertain else word
+                suffix = ""
+                if m.uncertain:
+                    suffix = " (?)"
+                elif m.all_occurrences and m.all_occurrences[0].direction_name == "FREE" and len(m.all_occurrences) > 1:
+                    k_disp = (self.active_path_index % len(m.all_occurrences)) + 1
+                    suffix = f" [{k_disp}/{len(m.all_occurrences)}]"
+                label = f"{display_word}{suffix}"
                 cv2.putText(
                     canvas,
                     label,
@@ -255,7 +305,7 @@ class ARRenderer:
                 cv2.circle(canvas, (x + 6, y - 6), 5, (110, 110, 125), 1, cv2.LINE_AA)
                 cv2.putText(
                     canvas,
-                    word,
+                    display_word,
                     (x + 18, y),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.52,
@@ -327,16 +377,19 @@ class ARRenderer:
                         and snapshot.occluded_mask[r, c]
                     )
                     col = (0, 0, 255) if is_occ else (255, 120, 0)
-                    cv2.putText(
-                        canvas,
-                        cell.char,
-                        (fx - 4, fy + 4),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.36,
-                        col,
-                        1,
-                        cv2.LINE_AA,
-                    )
+                    if cell.char.isascii():
+                        cv2.putText(
+                            canvas,
+                            cell.char,
+                            (fx - 4, fy + 4),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.36,
+                            col,
+                            1,
+                            cv2.LINE_AA,
+                        )
+                    else:
+                        cv2.circle(canvas, (fx, fy), 2, col, -1)
                     idx += 1
 
         # Bottom-left debug stats panel
@@ -393,6 +446,7 @@ class ARRenderer:
                     or self._cached_version != snapshot.results_version
                     or self._cached_occ_bytes != occ_bytes
                     or self._cached_shape != shape_key
+                    or self._cached_path_idx != self.active_path_index
                 ):
                     self._overlay_bgr, self._overlay_alpha = self._build_overlay_canvas(
                         snapshot.rows,
@@ -404,35 +458,44 @@ class ARRenderer:
                     self._cached_version = snapshot.results_version
                     self._cached_occ_bytes = occ_bytes
                     self._cached_shape = shape_key
+                    self._cached_path_idx = self.active_path_index
 
                 if self._overlay_bgr is not None and self._overlay_alpha is not None:
                     out_w = snapshot.cols * snapshot.cell_size
                     out_h = snapshot.rows * snapshot.cell_size
-                    src_rect = np.array(
-                        [[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]],
-                        dtype=np.float32,
-                    )
-                    H_inv_smooth = cv2.getPerspectiveTransform(
-                        src_rect, smoothed_gc.astype(np.float32)
-                    )
-                    warped_bgr = cv2.warpPerspective(
-                        self._overlay_bgr, H_inv_smooth, (w, h), flags=cv2.INTER_LINEAR
-                    )
-                    warped_alpha = cv2.warpPerspective(
-                        self._overlay_alpha,
-                        H_inv_smooth,
-                        (w, h),
-                        flags=cv2.INTER_LINEAR,
-                        borderMode=cv2.BORDER_CONSTANT,
-                        borderValue=0,
-                    )
+                    # Warp only into the tight ROI bounding the projected grid (much faster than full 1280x720)
+                    rx0 = max(0, int(np.floor(smoothed_gc[:, 0].min())) - 4)
+                    ry0 = max(0, int(np.floor(smoothed_gc[:, 1].min())) - 4)
+                    rx1 = min(w, int(np.ceil(smoothed_gc[:, 0].max())) + 4)
+                    ry1 = min(h, int(np.ceil(smoothed_gc[:, 1].max())) + 4)
+                    rw = rx1 - rx0
+                    rh = ry1 - ry0
+                    if rw > 0 and rh > 0:
+                        src_rect = np.array(
+                            [[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]],
+                            dtype=np.float32,
+                        )
+                        dst_roi = smoothed_gc.astype(np.float32) - np.array([rx0, ry0], dtype=np.float32)
+                        H_inv_roi = cv2.getPerspectiveTransform(src_rect, dst_roi)
+                        warped_bgr = cv2.warpPerspective(
+                            self._overlay_bgr, H_inv_roi, (rw, rh), flags=cv2.INTER_LINEAR
+                        )
+                        warped_alpha = cv2.warpPerspective(
+                            self._overlay_alpha,
+                            H_inv_roi,
+                            (rw, rh),
+                            flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_CONSTANT,
+                            borderValue=0,
+                        )
 
-                    mask = warped_alpha > 1
-                    if mask.any():
-                        a = (warped_alpha[mask].astype(np.float32) / 255.0)[:, None]
-                        fg = warped_bgr[mask].astype(np.float32)
-                        bg = out[mask].astype(np.float32)
-                        out[mask] = np.clip(a * fg + (1.0 - a) * bg, 0, 255).astype(np.uint8)
+                        roi = out[ry0:ry1, rx0:rx1]
+                        mask = warped_alpha > 1
+                        if mask.any():
+                            a = (warped_alpha[mask].astype(np.float32) / 255.0)[:, None]
+                            fg = warped_bgr[mask].astype(np.float32)
+                            bg = roi[mask].astype(np.float32)
+                            roi[mask] = np.clip(a * fg + (1.0 - a) * bg, 0, 255).astype(np.uint8)
 
         if debug:
             self._draw_debug_overlay(out, snapshot, smoothed_gc, stage_ms)

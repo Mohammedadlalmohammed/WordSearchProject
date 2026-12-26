@@ -18,12 +18,29 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--source",
         default="0",
-        help="Camera index (e.g. 0), video file, image file, or image folder path.",
+        help="Camera index (e.g. 0), stream URL (http/rtsp), video file, image file, or image folder.",
     )
     parser.add_argument(
         "--words",
-        required=True,
+        default=None,
         help="Path to text file containing target words (one per line).",
+    )
+    parser.add_argument(
+        "--list-cameras",
+        action="store_true",
+        help="Probe and print available local camera indices and exit.",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=["en", "ar"],
+        default="en",
+        help="Grid language: 'en' (English A-Z) or 'ar' (B1 Arabic isolated 28 letters, UTF-8 words).",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["classic", "freepath"],
+        default="classic",
+        help="Search mode: 'classic' (8 straight directions) or 'freepath' (B2 Wasla-style Trie paths; press 'n' to cycle).",
     )
     parser.add_argument(
         "--mirror",
@@ -72,7 +89,26 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
-    config = PipelineConfig(mirror=args.mirror, debug=args.debug)
+    if args.list_cameras:
+        from .video import list_available_cameras
+
+        cams = list_available_cameras()
+        if cams:
+            print(f"Available camera indices: {cams}")
+        else:
+            print("No local cameras detected (you can also use a phone IP stream URL like http://IP:PORT/video).")
+        return 0
+
+    if not args.words:
+        print("Error: --words is required unless --list-cameras is specified.", file=sys.stderr)
+        return 2
+
+    config = PipelineConfig(
+        language=args.lang,
+        search_mode=args.mode,
+        mirror=args.mirror,
+        debug=args.debug,
+    )
     config.video.denoise_method = args.denoise
 
     snapshots = run_app(

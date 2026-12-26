@@ -80,11 +80,10 @@ def run_app(
     max_frames: Optional[int] = None,
 ) -> List[FrameStateSnapshot]:
     """Run the full AR Word Search pipeline from source until completion or quit key."""
-    words = load_words(words_path)
+    cfg = deepcopy(config) if config is not None else PipelineConfig()
+    words = load_words(words_path, lang=cfg.language)
     if not words:
         raise ValueError(f"No valid words loaded from {words_path}")
-
-    cfg = deepcopy(config) if config is not None else PipelineConfig()
     save_path = Path(save_dir)
     snapshots_history: List[FrameStateSnapshot] = []
     writer: Optional[cv2.VideoWriter] = None
@@ -106,6 +105,8 @@ def run_app(
         last_snapshot: Optional[FrameStateSnapshot] = None
         last_timings: Dict[str, float] = {}
         window_name = "AR Word Search Solver"
+        if display:
+            cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
 
         try:
             frame_idx = 0
@@ -118,7 +119,7 @@ def run_app(
                     if independent_frames and vs.mode == "folder":
                         app.reset()
 
-                    last_raw = cv2.flip(frame, 1) if cfg.mirror else frame
+                    last_raw = cv2.flip(frame, 1) if app.config.mirror else frame
                     rendered, snapshot, timings = app.process_frame(frame, debug=debug_on)
                     last_rendered = rendered
                     last_snapshot = snapshot
@@ -153,13 +154,21 @@ def run_app(
                     if key in (ord("q"), 27):
                         quit_requested = True
                         break
+                    if cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) < 1:
+                        quit_requested = True
+                        break
                     if key in (ord("p"), ord(" ")):
                         paused = not paused
                     elif key == ord("d"):
                         debug_on = not debug_on
+                    elif key == ord("m"):
+                        app.config.mirror = not app.config.mirror
+                        app.reset()
                     elif key == ord("r"):
                         app.reset()
                         paused = False
+                    elif key == ord("n"):
+                        app.renderer.cycle_path()
                     elif key == ord("s"):
                         save_path.mkdir(parents=True, exist_ok=True)
                         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -186,6 +195,8 @@ def run_app(
                         break
                     elif key == ord("d"):
                         debug_on = not debug_on
+                    elif key == ord("n"):
+                        app.renderer.cycle_path()
                     elif key == ord("s"):
                         save_path.mkdir(parents=True, exist_ok=True)
                         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")

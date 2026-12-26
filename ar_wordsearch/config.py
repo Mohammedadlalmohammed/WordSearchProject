@@ -77,6 +77,7 @@ class ARConfig:
     line_alpha: float = 0.44
     line_thickness_ratio: float = 0.56
     hud_height: int = 92
+    pose_ema_alpha: float = 0.65
     palette_bgr: Tuple[Tuple[int, int, int], ...] = (
         (60, 120, 255),   # Orange-Red
         (255, 140, 50),   # Blue
@@ -100,5 +101,7 @@ class PipelineConfig:
     ocr: OCRConfig = field(default_factory=OCRConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     ar: ARConfig = field(default_factory=ARConfig)
+    language: str = "en"        # en | ar (B1)
+    search_mode: str = "classic"  # classic | freepath (B2)
     mirror: bool = False
     debug: bool = False

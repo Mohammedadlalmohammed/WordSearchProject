@@ -1,4 +1,4 @@
-"""Main real-time AR Word Search application runner (T1-T5 integration)."""
+
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .video import FPSCounter, StageTimer, VideoSource
 
 
 class ARWordSearchApp:
-    """Connects VideoSource, TrackingStateMachine, and ARRenderer into a single pipeline."""
+    
 
     def __init__(
         self,
@@ -28,7 +28,7 @@ class ARWordSearchApp:
         self.config = deepcopy(config) if config is not None else PipelineConfig()
         self.words = list(words)
         self.tracker = TrackingStateMachine(self.config, self.words)
-        self.renderer = ARRenderer(self.config.ar)
+        self.renderer = ARRenderer(self.config.ar, language=self.config.language)
         self.fps_counter = FPSCounter(window_size=60)
         self.timer = StageTimer()
 
@@ -39,11 +39,11 @@ class ARWordSearchApp:
     def process_frame(
         self,
         frame_bgr: np.ndarray,
-        debug: Optional[bool] = None,
+
     ) -> tuple[np.ndarray, FrameStateSnapshot, Dict[str, float]]:
-        """Process one BGR frame and return (rendered_bgr, snapshot, stage_timings_ms)."""
+        
         self.timer.reset()
-        use_debug = self.config.debug if debug is None else debug
+
 
         with self.timer.measure("total"):
             if self.config.mirror:
@@ -63,7 +63,7 @@ class ARWordSearchApp:
                     self.words,
                     fps=fps,
                     stage_ms=dict(self.timer.timings_ms),
-                    debug=use_debug,
+
                 )
 
         return rendered, snapshot, dict(self.timer.timings_ms)
@@ -79,7 +79,7 @@ def run_app(
     independent_frames: bool = False,
     max_frames: Optional[int] = None,
 ) -> List[FrameStateSnapshot]:
-    """Run the full AR Word Search pipeline from source until completion or quit key."""
+    
     cfg = deepcopy(config) if config is not None else PipelineConfig()
     words = load_words(words_path, lang=cfg.language)
     if not words:
@@ -97,7 +97,7 @@ def run_app(
             cfg.tracker.read_vote_frames = 1
 
         app = ARWordSearchApp(words=words, config=cfg)
-        debug_on = cfg.debug
+
         paused = False
         quit_requested = False
         last_raw: Optional[np.ndarray] = None
@@ -120,7 +120,7 @@ def run_app(
                         app.reset()
 
                     last_raw = cv2.flip(frame, 1) if app.config.mirror else frame
-                    rendered, snapshot, timings = app.process_frame(frame, debug=debug_on)
+                    rendered, snapshot, timings = app.process_frame(frame)
                     last_rendered = rendered
                     last_snapshot = snapshot
                     last_timings = timings
@@ -138,14 +138,14 @@ def run_app(
                     if max_frames is not None and frame_idx >= max_frames:
                         break
                 elif last_raw is not None and last_snapshot is not None:
-                    # Re-render while paused so debug toggle shows immediately
+                    
                     last_rendered = app.renderer.render(
                         last_raw,
                         last_snapshot,
                         words,
                         fps=app.fps_counter.median_fps,
                         stage_ms=last_timings,
-                        debug=debug_on,
+
                     )
 
                 if display and last_rendered is not None and vs.mode != "image":
@@ -159,8 +159,6 @@ def run_app(
                         break
                     if key in (ord("p"), ord(" ")):
                         paused = not paused
-                    elif key == ord("d"):
-                        debug_on = not debug_on
                     elif key == ord("m"):
                         app.config.mirror = not app.config.mirror
                         app.reset()
@@ -177,24 +175,22 @@ def run_app(
                         if last_rendered is not None:
                             cv2.imwrite(str(save_path / f"ar_{ts}.png"), last_rendered)
 
-            # Keep single-image window interactive until q/ESC or window close
+            
             if display and not quit_requested and vs.mode == "image" and last_rendered is not None:
                 cv2.imshow(window_name, last_rendered)
                 while cv2.getWindowProperty(window_name, cv2.WND_PROP_VISIBLE) >= 1:
                     disp = app.renderer.render(
                         last_raw if last_raw is not None else last_rendered,
-                        last_snapshot,  # type: ignore[arg-type]
+                        last_snapshot,  
                         words,
                         fps=app.fps_counter.median_fps,
                         stage_ms=last_timings,
-                        debug=debug_on,
+
                     )
                     cv2.imshow(window_name, disp)
                     key = cv2.waitKey(30) & 0xFF
                     if key in (ord("q"), 27):
                         break
-                    elif key == ord("d"):
-                        debug_on = not debug_on
                     elif key == ord("n"):
                         app.renderer.cycle_path()
                     elif key == ord("s"):

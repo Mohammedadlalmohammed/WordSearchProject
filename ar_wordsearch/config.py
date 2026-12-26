@@ -1,4 +1,4 @@
-"""Configuration dataclasses for the AR Word Search Solver pipeline."""
+
 
 from dataclasses import dataclass, field
 from typing import Tuple
@@ -6,13 +6,13 @@ from typing import Tuple
 
 @dataclass
 class VideoConfig:
-    """Video capture and preprocessing configuration (T1)."""
+    
 
     target_width: int = 1280
     target_height: int = 720
     downscale_width: int = 640
-    denoise_method: str = "gaussian"  # none | gaussian | median | bilateral
-    threshold_method: str = "adaptive"  # adaptive | otsu
+    denoise_method: str = "gaussian"  
+    threshold_method: str = "adaptive"  
     use_clahe: bool = True
     use_bg_normalization: bool = True
     clahe_clip_limit: float = 2.0
@@ -22,7 +22,7 @@ class VideoConfig:
 
 @dataclass
 class GridConfig:
-    """Grid detection and perspective warp configuration (T2)."""
+    
 
     min_grid_size: int = 8
     max_grid_size: int = 16
@@ -35,7 +35,7 @@ class GridConfig:
 
 @dataclass
 class OCRConfig:
-    """Letter recognition and tolerant search configuration (T3)."""
+    
 
     canvas_size: int = 36
     template_size: int = 32
@@ -49,7 +49,7 @@ class OCRConfig:
 
 @dataclass
 class TrackerConfig:
-    """Tracking and state machine configuration (T4)."""
+    
 
     max_lk_points: int = 120
     lk_win_size: Tuple[int, int] = (21, 21)
@@ -72,36 +72,37 @@ class TrackerConfig:
 
 @dataclass
 class ARConfig:
-    """AR overlay rendering and HUD configuration (T5)."""
+    
 
     line_alpha: float = 0.44
     line_thickness_ratio: float = 0.56
     hud_height: int = 92
     pose_ema_alpha: float = 0.65
     palette_bgr: Tuple[Tuple[int, int, int], ...] = (
-        (60, 120, 255),   # Orange-Red
-        (255, 140, 50),   # Blue
-        (70, 200, 90),    # Green
-        (220, 90, 210),   # Magenta
-        (40, 210, 230),   # Yellow-Gold
-        (190, 190, 40),   # Cyan-Teal
-        (110, 80, 235),   # Coral
-        (255, 180, 110),  # Sky Blue
-        (130, 230, 170),  # Mint
-        (180, 120, 255),  # Rose
-    )
+        (60, 120, 255),   
+        (255, 140, 50),   
+        (70, 200, 90),    
+        (220, 90, 210),   
+        (40, 210, 230),   
+        (190, 190, 40),   
+        (110, 80, 235),   
+        (255, 180, 110),  
+        (130, 230, 170),  
+        (180, 120, 255),  
+    ),
+    language: str = "en"        
 
 
 @dataclass
 class PipelineConfig:
-    """Full pipeline configuration."""
+    
 
     video: VideoConfig = field(default_factory=VideoConfig)
     grid: GridConfig = field(default_factory=GridConfig)
     ocr: OCRConfig = field(default_factory=OCRConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     ar: ARConfig = field(default_factory=ARConfig)
-    language: str = "en"        # en | ar (B1)
-    search_mode: str = "classic"  # classic | freepath (B2)
+    language: str = "en"        
+    search_mode: str = "classic"  
     mirror: bool = False
-    debug: bool = False
+

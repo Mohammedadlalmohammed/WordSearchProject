@@ -1,4 +1,4 @@
-"""Unit tests for T2: Grid detection, perspective warp, dimensions, NeighborMap, and rejection."""
+
 
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ def test_order_corners_invariant_to_permutation_and_rotation() -> None:
     ordered = order_corners_clockwise(base)
     assert np.allclose(ordered, base)
 
-    # Permute order randomly and verify identical TL, TR, BR, BL output
+    
     permuted = base[[2, 0, 3, 1]]
     assert np.allclose(order_corners_clockwise(permuted), base)
 
-    # 45-degree diamond still orders clockwise starting from top-leftmost
+    
     diamond = np.array([[300, 100], [500, 300], [300, 500], [100, 300]], dtype=np.float32)
     ord_d = order_corners_clockwise(diamond[[3, 1, 2, 0]])
-    # Check clockwise winding via shoelace / signed area > 0 in image coords
+    
     area2 = 0.0
     for i in range(4):
         x1, y1 = ord_d[i]
@@ -63,13 +63,13 @@ def test_grid_detector_poses_12x12(angle: float, tilt_x: float, tilt_y: float, s
     assert det.neighbor_map is not None
     assert det.warped_gray.shape == (12 * det.cell_size, 12 * det.cell_size)
 
-    # Verify outer frame corners lie close to projected GT grid frame (NOT outer paper edge)
+    
     gt_ord = order_corners_clockwise(gt_corners)
-    # Match each detected corner to nearest GT corner (since rotation swaps which corner is TL in screen)
+    
     dists = [np.min(np.linalg.norm(gt_ord - c, axis=1)) for c in det.corners_frame]
     assert max(dists) < 10.0
 
-    # Verify NeighborMap topology and inverse projection round-trip
+    
     nm = det.neighbor_map
     assert len(nm.cells) == 144
     assert len(nm.get(0, 0).neighbors) == 3

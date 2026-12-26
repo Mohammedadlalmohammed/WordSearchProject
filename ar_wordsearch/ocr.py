@@ -1,4 +1,4 @@
-"""Classical Template Matching OCR with Connected Components, Secondary Features, and 4-Orientation Resolution (T3)."""
+
 
 from __future__ import annotations
 
@@ -30,10 +30,10 @@ EXPECTED_HOLES: Dict[str, int] = {
 
 @dataclass
 class GlyphFeatures:
-    """Isolated glyph canvas and secondary structural features."""
+    
 
     valid: bool
-    canvas: np.ndarray          # float32 normalized glyph on canvas_size x canvas_size
+    canvas: np.ndarray          
     holes: int = 0
     aspect_ratio: float = 1.0
     left_edge_straightness: float = 0.0
@@ -49,7 +49,7 @@ def _isolate_and_normalize_glyph(
     apply_soft_blur: bool = True,
     min_area_frac: float = 0.012,
 ) -> GlyphFeatures:
-    """Isolate main letter via Connected Components, compute secondary features, and normalize size/position."""
+    
     ph, pw = bin_patch.shape[:2]
     if ph < 4 or pw < 4 or not bin_patch.any():
         return GlyphFeatures(
@@ -70,7 +70,7 @@ def _isolate_and_normalize_glyph(
     min_area = max(4, int(min_area_frac * patch_area))
     cx_mid, cy_mid = pw * 0.5, ph * 0.5
 
-    # Score candidate components (favor central, substantial area; reject frame-border lines)
+    
     valid_components: List[Tuple[int, float]] = []
     for lbl in range(1, num_labels):
         x = int(stats[lbl, cv2.CC_STAT_LEFT])
@@ -81,7 +81,7 @@ def _isolate_and_normalize_glyph(
         if area < min_area:
             continue
 
-        # Reject obvious thin border fragments touching outer 1px margin
+        
         touches_border = x <= 0 or y <= 0 or (x + bw) >= pw or (y + bh) >= ph
         is_line_fragment = (bw > 0.82 * pw and bh <= max(3, int(0.14 * ph))) or (
             bh > 0.82 * ph and bw <= max(3, int(0.14 * pw))
@@ -144,7 +144,7 @@ def _isolate_and_normalize_glyph(
     bh, bw = crop.shape[:2]
     aspect_ratio = bw / float(max(bh, 1))
 
-    # Secondary Feature 1: Holes count using RETR_CCOMP on 2px zero-padded binary crop
+    
     padded = cv2.copyMakeBorder(crop, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
     contours, hierarchy = cv2.findContours(padded, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     holes = 0
@@ -154,14 +154,14 @@ def _isolate_and_normalize_glyph(
             if hierarchy[0][idx][3] != -1 and cv2.contourArea(cnt) >= min_hole_area:
                 holes += 1
 
-    # Secondary Feature 2: Left-edge straightness (separates D from O/Q)
+    
     r_start = int(0.18 * bh)
     r_end = max(r_start + 1, int(0.82 * bh))
     left_band_w = max(1, int(round(0.22 * bw)))
     left_rows = (crop[r_start:r_end, :left_band_w] > 0).any(axis=1)
     left_edge_straightness = float(left_rows.mean()) if left_rows.size > 0 else 0.0
 
-    # Secondary Feature 3: Bottom-right tail excess (separates Q from O)
+    
     br_y0 = int(0.65 * bh)
     br_x0 = int(0.65 * bw)
     bl_x1 = max(1, int(0.35 * bw))
@@ -169,7 +169,7 @@ def _isolate_and_normalize_glyph(
     bl_ink = float((crop[br_y0:, :bl_x1] > 0).mean()) if br_y0 < bh else 0.0
     bottom_right_excess = br_ink - bl_ink
 
-    # Secondary Feature 4: Bottom row span width ratio (separates U from V)
+    
     bot_y = min(bh - 1, max(0, int(round(0.86 * bh))))
     bot_cols = np.where(crop[bot_y, :] > 0)[0]
     if bot_cols.size > 0:
@@ -177,7 +177,7 @@ def _isolate_and_normalize_glyph(
     else:
         bottom_width_ratio = 0.0
 
-    # Aspect-preserving resize so longest side fits inner_box
+    
     scale = inner_box / float(max(bw, bh))
     new_w = max(1, int(round(bw * scale)))
     new_h = max(1, int(round(bh * scale)))
@@ -209,7 +209,7 @@ def _apply_secondary_disambiguation(
     feat: GlyphFeatures,
     use_secondary: bool = True,
 ) -> Dict[str, float]:
-    """Adjust raw template NCC scores using holes, aspect ratio, and local stroke geometry."""
+    
     if not use_secondary:
         return dict(raw_scores)
 
@@ -219,7 +219,7 @@ def _apply_secondary_disambiguation(
     for ch, base_score in raw_scores.items():
         score = base_score
 
-        # 1. Hole count consistency (O/Q/D/A/P/R=1, B=2, others=0)
+        
         if holes_reliable:
             exp_h = EXPECTED_HOLES.get(ch, 0)
             if feat.holes == exp_h:
@@ -227,7 +227,7 @@ def _apply_secondary_disambiguation(
             else:
                 score -= 0.055
 
-        # 2. Aspect ratio priors for I vs L / M / W
+        
         ar = feat.aspect_ratio
         if ch == "I":
             if ar <= 0.42:
@@ -241,14 +241,14 @@ def _apply_secondary_disambiguation(
             if ar <= 0.54:
                 score -= 0.06
 
-        # 3. D vs O/Q (strict straight left edge so bold/blurred 'O' is not misclassified as 'D')
+        
         if feat.left_edge_straightness >= 0.94:
             if ch == "D":
                 score += 0.03
             elif ch in ("O", "Q"):
                 score -= 0.025
 
-        # 4. Q vs O (bottom-right tail excess)
+        
         if feat.bottom_right_excess >= 0.055:
             if ch == "Q":
                 score += 0.035
@@ -258,7 +258,7 @@ def _apply_secondary_disambiguation(
             if ch == "O":
                 score += 0.02
 
-        # 5. U vs V (bottom stroke span width)
+        
         if feat.bottom_width_ratio > 0:
             if feat.bottom_width_ratio >= 0.56:
                 if ch == "U":
@@ -282,14 +282,14 @@ def _rotate_coords_to_canonical(
     canon_rows: int,
     canon_cols: int,
 ) -> Tuple[int, int]:
-    """Map cell (r_rot, c_rot) in rotated grid back to canonical (r, c) in rot_k=0 grid."""
+    
     if rot_k == 0:
         return r_rot, c_rot
-    if rot_k == 1:  # 90 deg CW: (r, c) -> (c, canon_rows - 1 - r)
+    if rot_k == 1:  
         return canon_rows - 1 - c_rot, r_rot
-    if rot_k == 2:  # 180 deg
+    if rot_k == 2:  
         return canon_rows - 1 - r_rot, canon_cols - 1 - c_rot
-    if rot_k == 3:  # 270 deg CW (90 CCW): (r, c) -> (canon_cols - 1 - c, r)
+    if rot_k == 3:  
         return c_rot, canon_cols - 1 - r_rot
     raise ValueError(f"Invalid rot_k: {rot_k}")
 
@@ -306,7 +306,7 @@ def _rotate_image(img: np.ndarray, rot_k: int) -> np.ndarray:
 
 
 class LetterReader:
-    """Multi-font classical Template Matching OCR with secondary features and 4-orientation voting (T3)."""
+    
 
     def __init__(
         self,
@@ -314,7 +314,7 @@ class LetterReader:
         assets_path: Optional[Path] = None,
     ) -> None:
         self.config = config or OCRConfig()
-        self.templates: List[Tuple[str, str, np.ndarray]] = []  # (font_name, letter, tmpl_32x32_f32)
+        self.templates: List[Tuple[str, str, np.ndarray]] = []  
         self.font_names: List[str] = []
         self._load_templates(assets_path)
 
@@ -329,7 +329,7 @@ class LetterReader:
             data = np.load(assets_path, allow_pickle=False)
             fonts = [str(f) for f in data["fonts"]]
             letters = [str(ch) for ch in data["letters"]]
-            glyphs = data["glyphs"]  # (num_fonts, 26, 64, 64)
+            glyphs = data["glyphs"]  
             self.font_names = fonts
 
             for fi, fname in enumerate(fonts):
@@ -342,7 +342,7 @@ class LetterReader:
             if self.templates:
                 return
 
-        # Fallback: generate >= 4 OpenCV Hershey fonts directly
+        
         hershey_specs = [
             ("hershey_simplex", cv2.FONT_HERSHEY_SIMPLEX, 2),
             ("hershey_duplex", cv2.FONT_HERSHEY_DUPLEX, 2),
@@ -369,7 +369,7 @@ class LetterReader:
         ink = FramePreprocessor.binarize(
             norm, method="adaptive", invert=True, block_size=block_sz, c_val=11
         )
-        # Remove any internal grid lines if present
+        
         ink_clean, _ = _detect_and_remove_internal_lines(ink, min_n=min(rows, cols), max_n=max(rows, cols))
         return ink_clean
 
@@ -380,7 +380,7 @@ class LetterReader:
         col: int = 0,
         use_secondary_features: bool = True,
     ) -> CellPrediction:
-        """Recognize a single binary white-on-black cell patch (returns top-3 candidates)."""
+        
         feat = _isolate_and_normalize_glyph(
             cell_bin, self.config.canvas_size, self.config.inner_box_size
         )
@@ -428,7 +428,7 @@ class LetterReader:
         cols: int,
         use_secondary_features: bool = True,
     ) -> List[List[CellPrediction]]:
-        """Read all RxC cells efficiently using tiled-atlas OpenCV cv2.matchTemplate."""
+        
         h, w = warped_gray.shape[:2]
         ink = self._binarize_warped_grid(warped_gray, rows, cols)
 
@@ -436,8 +436,8 @@ class LetterReader:
         cell_w = w / float(cols)
         canvas_sz = self.config.canvas_size
         tmpl_sz = self.config.template_size
-        stride = canvas_sz + 4  # >= canvas_sz + (canvas_sz - tmpl_sz) so no neighbor overlap
-        margin_range = canvas_sz - tmpl_sz + 1  # 5x5 shift search
+        stride = canvas_sz + 4  
+        margin_range = canvas_sz - tmpl_sz + 1  
 
         atlas = np.zeros((rows * stride, cols * stride), dtype=np.float32)
         features_grid: List[List[GlyphFeatures]] = []
@@ -450,7 +450,7 @@ class LetterReader:
                 x0 = int(round(c * cell_w))
                 x1 = int(round((c + 1) * cell_w))
                 gray_patch = warped_gray[y0:y1, x0:x1]
-                # Contrast guard for blank patches (permissive for dark shadows)
+                
                 if gray_patch.size == 0 or (float(gray_patch.max()) - float(gray_patch.min())) < 10.0:
                     feat = GlyphFeatures(
                         valid=False,
@@ -468,7 +468,7 @@ class LetterReader:
                     atlas[ay : ay + canvas_sz, ax : ax + canvas_sz] = feat.canvas
             features_grid.append(row_feats)
 
-        # Accumulate max raw NCC score per (row, col, letter) across all fonts
+        
         raw_matrix = np.zeros((rows, cols, len(LETTERS)), dtype=np.float32)
         letter_to_idx = {ch: idx for idx, ch in enumerate(LETTERS)}
 
@@ -572,7 +572,7 @@ class LetterReader:
             ]
             mean_cell_conf = float(np.mean(cell_confs)) if cell_confs else 0.0
 
-            # Orientation decided primarily by found words, not raw confidence alone
+            
             orient_score = (
                 10.0 * exact_count
                 + 2.5 * uncertain_count
@@ -587,7 +587,7 @@ class LetterReader:
 
         assert best_preds_rot is not None and best_matches_rot is not None
 
-        # Map rotated predictions & word cell coordinates back into canonical rot_k=0 frame coords
+        
         canon_preds: List[List[Optional[CellPrediction]]] = [
             [None for _ in range(cols)] for _ in range(rows)
         ]

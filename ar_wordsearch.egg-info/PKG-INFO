@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: ar-wordsearch
+Version: 1.0.0
+Summary: Real-Time Classical Computer Vision AR Word Search Solver
+Requires-Python: >=3.10
+Requires-Dist: opencv-python>=4.8.0
+Requires-Dist: numpy>=1.24.0
+Provides-Extra: dev
+Requires-Dist: pytest>=7.4.0; extra == "dev"
+Requires-Dist: Pillow>=10.0.0; extra == "dev"
+Requires-Dist: matplotlib>=3.7.0; extra == "dev"

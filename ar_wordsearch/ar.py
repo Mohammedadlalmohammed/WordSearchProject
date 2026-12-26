@@ -1,4 +1,4 @@
-"""AR Overlay rendering, occlusion-aware masking, pose smoothing, and HUD status bar (T5)."""
+
 
 from __future__ import annotations
 
@@ -6,7 +6,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
-
+from pathlib import Path
+import arabic_reshaper
+from bidi.algorithm import get_display
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 from .config import ARConfig
 from .search import WordMatchResult
 from .tracker import FrameStateSnapshot, TrackingState
@@ -21,10 +25,10 @@ STATE_COLORS_BGR: Dict[TrackingState, Tuple[int, int, int]] = {
 
 
 class ARRenderer:
-    """Renders cached semi-transparent AR word lines, occlusion masks, and live HUD."""
+    
 
-    def __init__(self, config: Optional[ARConfig] = None) -> None:
-        self.config = config or ARConfig()
+    def __init__(self, config: Optional[ARConfig] = None, language: str = "en") -> None:
+        self.config = config or ARConfig(language=language)
         self._cached_version: int = -1
         self._cached_occ_bytes: Optional[bytes] = None
         self._cached_shape: Tuple[int, int] = (0, 0)
@@ -35,9 +39,10 @@ class ARRenderer:
         self._smoothed_grid_corners: Optional[np.ndarray] = None
         self._last_results_version: int = -1
         self.active_path_index: int = 0
+        self.language = language
 
     def cycle_path(self) -> int:
-        """Advance to next alternative free-path match (B2 'n' key)."""
+        
         self.active_path_index += 1
         return self.active_path_index
 
@@ -85,7 +90,7 @@ class ARRenderer:
             if not occs:
                 continue
 
-            # B2 free-path: display ONE active path at a time (cycled via 'n' key)
+            
             is_free = occs[0].direction_name == "FREE"
             to_draw = [occs[self.active_path_index % len(occs)]] if is_free else occs
 
@@ -125,7 +130,7 @@ class ARRenderer:
                     ).astype(np.uint8)
                 alpha = np.maximum(alpha, ((stroke_mask.astype(np.float32) / 255.0) * alpha_val).astype(np.uint8))
 
-                # B2 directional arrow + numbered step badges showing free-path order
+                
                 if is_free and len(pts) >= 2:
                     cv2.arrowedLine(
                         bgr, pts[-2], pts[-1], (255, 255, 255), thickness=2, tipLength=0.35, line_type=cv2.LINE_AA
@@ -146,7 +151,7 @@ class ARRenderer:
                             bgr, label, (bx - 4 * len(label), by + 4), cv2.FONT_HERSHEY_SIMPLEX, fscale, (255, 255, 255), 1, cv2.LINE_AA
                         )
 
-                # Mark uncertain substituted cells with a subtle ring
+                
                 if occ.uncertain and occ.substitutions:
                     for (sr, sc), _, _ in occ.substitutions:
                         sc_pt = (
@@ -165,7 +170,7 @@ class ARRenderer:
                             cv2.LINE_AA,
                         )
 
-        # Occlusion suppression: stop drawing lines over hand/pen-covered cells
+        
         if occluded_mask is not None and occluded_mask.shape == (rows, cols) and occluded_mask.any():
             occ_canvas = np.ones((out_h, out_w), dtype=np.float32)
             for r in range(rows):
@@ -176,7 +181,7 @@ class ARRenderer:
                         x0 = c * cell_size
                         x1 = (c + 1) * cell_size
                         occ_canvas[y0:y1, x0:x1] = 0.0
-            # Erode slightly so soft blur stays outside occluded cell interior
+            
             occ_canvas = cv2.erode(occ_canvas, np.ones((9, 9), dtype=np.float32), iterations=1)
             occ_canvas = cv2.GaussianBlur(occ_canvas, (5, 5), 0)
             alpha = (alpha.astype(np.float32) * occ_canvas).astype(np.uint8)
@@ -227,7 +232,7 @@ class ARRenderer:
         cv2.rectangle(overlay, (0, 0), (w, bar_h), (18, 22, 28), -1)
         canvas[:bar_h, :] = cv2.addWeighted(overlay, 0.78, canvas[:bar_h, :], 0.22, 0)
 
-        # State badge
+        
         state_color = STATE_COLORS_BGR.get(snapshot.state, (200, 200, 200))
         cv2.rectangle(canvas, (12, 12), (126, 44), state_color, -1)
         cv2.putText(
@@ -241,7 +246,7 @@ class ARRenderer:
             cv2.LINE_AA,
         )
 
-        # FPS & grid metadata
+        
         grid_str = (
             f"{snapshot.rows}x{snapshot.cols}" if snapshot.rows > 0 and snapshot.cols > 0 else "No Grid"
         )
@@ -260,7 +265,7 @@ class ARRenderer:
             cv2.LINE_AA,
         )
 
-        # Words list in 2 clean rows on the right side
+        
         match_by_word: Dict[str, WordMatchResult] = {m.word: m for m in snapshot.word_matches}
         start_x = 345
         avail_w = max(200, w - start_x - 16)
@@ -278,7 +283,7 @@ class ARRenderer:
 
             m = match_by_word.get(word)
             is_ascii = all(ord(ch) < 128 for ch in word)
-            display_word = word if is_ascii else f"W{idx + 1}"
+            display_word = word.strip() or f"W{idx + 1}"
             if m is not None and m.found:
                 w_color = self._word_colors.get(
                     word, self.config.palette_bgr[idx % len(self.config.palette_bgr)]
@@ -302,115 +307,60 @@ class ARRenderer:
                     cv2.LINE_AA,
                 )
             else:
-                cv2.circle(canvas, (x + 6, y - 6), 5, (110, 110, 125), 1, cv2.LINE_AA)
-                cv2.putText(
-                    canvas,
-                    display_word,
-                    (x + 18, y),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.52,
-                    (135, 135, 150),
-                    1,
-                    cv2.LINE_AA,
-                )
-
-    def _draw_debug_overlay(
-        self,
-        canvas: np.ndarray,
-        snapshot: FrameStateSnapshot,
-        smoothed_gc: Optional[np.ndarray],
-        stage_ms: Dict[str, float],
-    ) -> None:
-        h, w = canvas.shape[:2]
-        if snapshot.corners_frame is not None:
-            pts = np.round(snapshot.corners_frame).astype(np.int32).reshape(-1, 1, 2)
-            cv2.polylines(canvas, [pts], True, (255, 220, 0), 2, cv2.LINE_AA)
-            for idx, pt in enumerate(snapshot.corners_frame):
-                px, py = int(round(pt[0])), int(round(pt[1]))
-                cv2.circle(canvas, (px, py), 5, (0, 255, 255), -1)
-                cv2.putText(
-                    canvas,
-                    str(idx),
-                    (px + 6, py - 6),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5,
-                    (0, 255, 255),
-                    1,
-                    cv2.LINE_AA,
-                )
-
-        if smoothed_gc is not None:
-            pts_gc = np.round(smoothed_gc).astype(np.int32).reshape(-1, 1, 2)
-            cv2.polylines(canvas, [pts_gc], True, (0, 255, 120), 1, cv2.LINE_AA)
-
-        if snapshot.inlier_points is not None:
-            for pt in snapshot.inlier_points:
-                cv2.circle(canvas, (int(round(pt[0])), int(round(pt[1]))), 2, (0, 230, 0), -1)
-        if snapshot.outlier_points is not None:
-            for pt in snapshot.outlier_points:
-                cv2.circle(canvas, (int(round(pt[0])), int(round(pt[1]))), 2, (0, 0, 240), -1)
-
-        # Draw recognized letters at cell centers when available
-        if (
-            snapshot.predictions
-            and snapshot.homography_inv is not None
-            and snapshot.rows > 0
-            and snapshot.cols > 0
-        ):
-            cs = snapshot.cell_size
-            pts_w = np.array(
-                [
-                    [[(c + 0.5) * cs, (r + 0.5) * cs]]
-                    for r in range(snapshot.rows)
-                    for c in range(snapshot.cols)
-                ],
-                dtype=np.float32,
-            )
-            pts_f = cv2.perspectiveTransform(pts_w, snapshot.homography_inv).reshape(-1, 2)
-            idx = 0
-            for r in range(snapshot.rows):
-                for c in range(snapshot.cols):
-                    fx, fy = int(round(pts_f[idx, 0])), int(round(pts_f[idx, 1]))
-                    cell = snapshot.predictions[r][c]
-                    is_occ = (
-                        snapshot.occluded_mask is not None
-                        and snapshot.occluded_mask[r, c]
+                if self.language == "en":
+                    cv2.circle(canvas, (x + 6, y - 6), 5, (110, 110, 125), 1, cv2.LINE_AA)
+                    cv2.putText(
+                        canvas,
+                        display_word,
+                        (x + 18, y),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.52,
+                        (135, 135, 150),
+                        1,
+                        cv2.LINE_AA,
                     )
-                    col = (0, 0, 255) if is_occ else (255, 120, 0)
-                    if cell.char.isascii():
-                        cv2.putText(
-                            canvas,
-                            cell.char,
-                            (fx - 4, fy + 4),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.36,
-                            col,
-                            1,
-                            cv2.LINE_AA,
-                        )
-                    else:
-                        cv2.circle(canvas, (fx, fy), 2, col, -1)
-                    idx += 1
+                else:
+                    # رسم دائرة المؤشر عبر OpenCV كما في الفرع الإنجليزي
+                    cv2.circle(canvas, (x + 6, y - 6), 5, (110, 110, 125), 1, cv2.LINE_AA)
 
-        # Bottom-left debug stats panel
-        dbg_lines = [
-            f"ReprojErr: {snapshot.reprojection_error:.2f}px | FullDet: {snapshot.full_detection_ratio*100:.1f}%",
-            f"BlurScore: {snapshot.blur_score:.1f} | Occ: {snapshot.occlusion_ratio*100:.1f}% | Rot: {snapshot.best_rot_k*90}deg",
-            "Stages(ms): " + " ".join(f"{k}={v:.1f}" for k, v in stage_ms.items()),
-        ]
-        y0 = h - 18 * len(dbg_lines) - 10
-        cv2.rectangle(canvas, (8, y0 - 16), (480, h - 6), (15, 15, 20), -1)
-        for i, line in enumerate(dbg_lines):
-            cv2.putText(
-                canvas,
-                line,
-                (14, y0 + i * 18),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.44,
-                (180, 240, 255),
-                1,
-                cv2.LINE_AA,
-            )
+                    clean_word = (display_word or "").strip() or f"W{idx + 1}"
+                    try:
+                        import arabic_reshaper
+                        from bidi.algorithm import get_display
+
+                        shaped_word = get_display(arabic_reshaper.reshape(clean_word))
+                    except Exception:
+                        shaped_word = clean_word
+
+                    font_size = 18
+                    font = getattr(self, "_ar_font_cache", {}).get(font_size) if hasattr(self, "_ar_font_cache") else None
+                    if font is None:
+                        font_path = next(
+                            (
+                                p
+                                for p in (
+                                    "C:/Windows/Fonts/arial.ttf",
+                                    "C:/Windows/Fonts/tahoma.ttf",
+                                    "C:/Windows/Fonts/segoeui.ttf",
+                                    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+                                )
+                                if Path(p).exists()
+                            ),
+                            None,
+                        )
+                        font = ImageFont.truetype(font_path, size=font_size) if font_path else ImageFont.load_default()
+                        if not hasattr(self, "_ar_font_cache"):
+                            self._ar_font_cache = {}
+                        self._ar_font_cache[font_size] = font
+
+                    pil_canvas = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+                    draw = ImageDraw.Draw(pil_canvas)
+                    bbox = draw.textbbox((0, 0), shaped_word, font=font)
+                    text_h = bbox[3] - bbox[1]
+                    draw_y = max(0, y - int(text_h * 0.78))
+                    draw.text((x + 18, draw_y), shaped_word, font=font, fill=(150, 135, 135))
+                    np.copyto(canvas, cv2.cvtColor(np.array(pil_canvas), cv2.COLOR_RGB2BGR))
+
 
     def render(
         self,
@@ -419,9 +369,9 @@ class ARRenderer:
         words: Sequence[str],
         fps: float,
         stage_ms: Dict[str, float],
-        debug: bool = False,
+
     ) -> np.ndarray:
-        """Render AR word highlights, HUD status bar, and optional debug diagnostics onto frame."""
+        
         self._assign_word_colors(words)
         out = frame_bgr.copy()
         h, w = out.shape[:2]
@@ -463,7 +413,7 @@ class ARRenderer:
                 if self._overlay_bgr is not None and self._overlay_alpha is not None:
                     out_w = snapshot.cols * snapshot.cell_size
                     out_h = snapshot.rows * snapshot.cell_size
-                    # Warp only into the tight ROI bounding the projected grid (much faster than full 1280x720)
+                    
                     rx0 = max(0, int(np.floor(smoothed_gc[:, 0].min())) - 4)
                     ry0 = max(0, int(np.floor(smoothed_gc[:, 1].min())) - 4)
                     rx1 = min(w, int(np.ceil(smoothed_gc[:, 0].max())) + 4)
@@ -497,8 +447,39 @@ class ARRenderer:
                             bg = roi[mask].astype(np.float32)
                             roi[mask] = np.clip(a * fg + (1.0 - a) * bg, 0, 255).astype(np.uint8)
 
-        if debug:
-            self._draw_debug_overlay(out, snapshot, smoothed_gc, stage_ms)
+
+
 
         self._draw_status_bar(out, snapshot, words, fps, stage_ms)
         return out
+
+
+    def render_display_word(
+        img_bgr: np.ndarray,
+        word: str,
+        idx: int,
+        xy: tuple[int, int],
+        font_path: str = "C:/Windows/Fonts/arial.ttf",
+        font_size: int = 26,
+        color_bgr: tuple[int, int, int] = (255, 255, 255),
+    ) -> np.ndarray:
+        display_word = word.strip() or f"W{idx + 1}"
+
+        # إذا كان النص يحتوي أحرفًا غير ASCII (مثل العربية) نطبّق التشكيل والاتجاه
+        if not display_word.isascii():
+            text = get_display(arabic_reshaper.reshape(display_word))
+        else:
+            text = display_word
+
+        pil_img = Image.fromarray(img_bgr[:, :, ::-1])
+        draw = ImageDraw.Draw(pil_img)
+
+        if Path(font_path).exists():
+            font = ImageFont.truetype(font_path, size=font_size)
+        else:
+            font = ImageFont.load_default()
+
+        color_rgb = (color_bgr[2], color_bgr[1], color_bgr[0])
+        draw.text(xy, text, font=font, fill=color_rgb)
+        return np.asarray(pil_img)[:, :, ::-1].copy()
+

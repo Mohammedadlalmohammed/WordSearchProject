@@ -1,4 +1,4 @@
-"""Video capture, preprocessing, synthetic degradation, and timing utilities (T1)."""
+
 
 from __future__ import annotations
 
@@ -14,13 +14,11 @@ import cv2
 import numpy as np
 
 from .config import VideoConfig
-
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 STREAM_PREFIXES = ("http://", "https://", "rtsp://", "rtsps://", "udp://")
 
-
 def list_available_cameras(max_index: int = 5) -> List[int]:
-    """Probe camera indices ``0..max_index-1`` and return those that deliver a frame."""
+    
     available: List[int] = []
     prev_level = cv2.getLogLevel() if hasattr(cv2, "getLogLevel") else None
     if hasattr(cv2, "setLogLevel"):
@@ -53,7 +51,7 @@ def resize_aspect_fit(
     target_width: int,
     target_height: int,
 ) -> np.ndarray:
-    """Resize frame to fit inside (target_width, target_height) preserving aspect ratio."""
+    
     h, w = frame.shape[:2]
     if w == target_width and h == target_height:
         return frame
@@ -79,7 +77,7 @@ def downscale_for_detection(
     frame: np.ndarray,
     target_width: int = 640,
 ) -> Tuple[np.ndarray, float]:
-    """Return a downscaled frame and the scale factor (small / full)."""
+    
     h, w = frame.shape[:2]
     if w <= target_width:
         return frame, 1.0
@@ -90,7 +88,7 @@ def downscale_for_detection(
 
 
 class VideoSource:
-    """Unified source interface for live camera, video file, image folder, or image file."""
+    
 
     def __init__(
         self,
@@ -129,7 +127,7 @@ class VideoSource:
                     f"Could not open camera index {cam_idx}. "
                     "Try --list-cameras, another index (e.g. --source 1), or a phone IP stream URL (http://...)."
                 )
-            # Prefer MJPG + minimal buffer for low-latency 1280x720@30fps on USB webcams
+            
             cap.set(cv2.CAP_PROP_FOURCC, float(cv2.VideoWriter_fourcc(*"MJPG")))
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1.0)
             if self.target_size is not None:
@@ -170,7 +168,6 @@ class VideoSource:
             self.frame_count = len(files)
             self.source_fps = 15.0
             return
-
         if path.suffix.lower() in IMAGE_EXTENSIONS:
             self.mode = "image"
             self._image_paths = [path]
@@ -188,14 +185,14 @@ class VideoSource:
         self._cap = cap
 
     def read(self) -> Tuple[bool, Optional[np.ndarray]]:
-        """Read next frame, optionally normalized to target_size."""
+        
         frame: Optional[np.ndarray] = None
 
         if self.mode in ("camera", "stream", "video"):
             assert self._cap is not None
             ok, frame = self._cap.read()
             if not ok and self.mode in ("camera", "stream"):
-                # Tolerate brief USB/Wi-Fi dropped frames on live cameras
+                
                 for _ in range(5):
                     time.sleep(0.02)
                     ok, frame = self._cap.read()
@@ -241,7 +238,7 @@ class VideoSource:
 
 
 class FramePreprocessor:
-    """Classical preprocessing tools for noise removal, illumination handling, and thresholding."""
+    
 
     def __init__(self, config: Optional[VideoConfig] = None) -> None:
         self.config = config or VideoConfig()
@@ -271,7 +268,7 @@ class FramePreprocessor:
 
     @staticmethod
     def background_normalization(gray: np.ndarray, kernel_scale: float = 0.12) -> np.ndarray:
-        """Divide image by smoothed illumination estimate to suppress shadows and gradients."""
+        
         h, w = gray.shape[:2]
         k = max(21, int(min(h, w) * kernel_scale) | 1)
         bg = cv2.GaussianBlur(gray, (k, k), 0)
@@ -280,7 +277,7 @@ class FramePreprocessor:
         return np.clip(norm, 0, 255).astype(np.uint8)
 
     def enhance_gray(self, gray: np.ndarray) -> np.ndarray:
-        """Apply configured denoising, background normalization, and CLAHE."""
+        
         out = self.denoise(gray, self.config.denoise_method, ksize=3)
         if self.config.use_bg_normalization:
             out = self.background_normalization(out)
@@ -296,7 +293,7 @@ class FramePreprocessor:
         block_size: Optional[int] = None,
         c_val: int = 11,
     ) -> np.ndarray:
-        """Threshold grayscale image into foreground (255 if invert=True) vs background (0)."""
+        
         h, w = gray.shape[:2]
         if block_size is None:
             block_size = max(15, (min(h, w) // 16) | 1)
@@ -334,7 +331,7 @@ class FramePreprocessor:
 
 
 def measure_blur_laplacian(gray: np.ndarray) -> float:
-    """Return raw variance of Laplacian (higher means sharper edges)."""
+    
     if gray.ndim == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
     lap = cv2.Laplacian(gray, cv2.CV_64F)
@@ -342,7 +339,7 @@ def measure_blur_laplacian(gray: np.ndarray) -> float:
 
 
 def measure_normalized_sharpness(gray: np.ndarray) -> float:
-    """Contrast-normalized sharpness metric robust to global brightness changes."""
+    
     if gray.ndim == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
     stretched = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX)
@@ -350,7 +347,7 @@ def measure_normalized_sharpness(gray: np.ndarray) -> float:
 
 
 def compute_psnr(reference: np.ndarray, test: np.ndarray) -> float:
-    """Compute Peak Signal-to-Noise Ratio (dB) between two uint8 images."""
+    
     mse = float(np.mean((reference.astype(np.float64) - test.astype(np.float64)) ** 2))
     if mse <= 1e-12:
         return 100.0
@@ -362,7 +359,7 @@ def add_gaussian_noise(
     sigma: float = 15.0,
     seed: Optional[int] = None,
 ) -> np.ndarray:
-    """Add zero-mean Gaussian noise to an image."""
+    
     rng = np.random.default_rng(seed)
     noise = rng.normal(0.0, sigma, size=img.shape)
     noisy = np.clip(img.astype(np.float32) + noise, 0, 255)
@@ -374,7 +371,7 @@ def add_salt_pepper_noise(
     amount: float = 0.02,
     seed: Optional[int] = None,
 ) -> np.ndarray:
-    """Add salt-and-pepper impulse noise to an image."""
+    
     rng = np.random.default_rng(seed)
     out = img.copy()
     mask = rng.random(img.shape[:2])
@@ -388,7 +385,7 @@ def add_motion_blur(
     kernel_size: int = 15,
     angle_deg: float = 0.0,
 ) -> np.ndarray:
-    """Apply directional linear motion blur to simulate camera/paper shake."""
+    
     if kernel_size <= 1:
         return img.copy()
     k = kernel_size if kernel_size % 2 == 1 else kernel_size + 1
@@ -409,7 +406,7 @@ def add_uneven_lighting(
     max_gain: float = 1.15,
     angle_deg: float = 35.0,
 ) -> np.ndarray:
-    """Apply smooth directional illumination gradient / shadow."""
+    
     h, w = img.shape[:2]
     xs = np.linspace(-1.0, 1.0, w, dtype=np.float32)
     ys = np.linspace(-1.0, 1.0, h, dtype=np.float32)
@@ -425,7 +422,7 @@ def add_uneven_lighting(
 
 
 class StageTimer:
-    """Tracks per-stage execution durations in milliseconds."""
+    
 
     def __init__(self) -> None:
         self.timings_ms: Dict[str, float] = {}
@@ -443,7 +440,7 @@ class StageTimer:
 
 
 class FPSCounter:
-    """Maintains rolling instantaneous and median FPS over recent frames."""
+    
 
     def __init__(self, window_size: int = 60) -> None:
         self._timestamps: Deque[float] = deque(maxlen=window_size)

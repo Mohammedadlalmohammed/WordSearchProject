@@ -1,4 +1,4 @@
-"""Command-line entry point: python -m ar_wordsearch --source 0 --words words.txt"""
+
 
 from __future__ import annotations
 
@@ -46,11 +46,6 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--mirror",
         action="store_true",
         help="Mirror input frame horizontally (for mirrored webcams).",
-    )
-    parser.add_argument(
-        "--debug",
-        action="store_true",
-        help="Enable debug visualization overlay (toggleable with 'd' key).",
     )
     parser.add_argument(
         "--denoise",
@@ -107,7 +102,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         language=args.lang,
         search_mode=args.mode,
         mirror=args.mirror,
-        debug=args.debug,
+
     )
     config.video.denoise_method = args.denoise
 

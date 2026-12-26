@@ -1,4 +1,4 @@
-"""Pure-NumPy Morphological operations and Two-Pass Connected Components Labeling (T6)."""
+
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def _normalize_kernel(kernel: Optional[np.ndarray]) -> np.ndarray:
 
 
 def erode(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
-    """Grayscale/binary morphological erosion using shifted NumPy views (no pixel loops)."""
+    
     if img.ndim != 2:
         raise ValueError(f"Expected 2D image array, got shape {img.shape}")
     k = _normalize_kernel(kernel)
@@ -45,7 +45,7 @@ def erode(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
 
 
 def dilate(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
-    """Grayscale/binary morphological dilation using shifted NumPy views (no pixel loops)."""
+    
     if img.ndim != 2:
         raise ValueError(f"Expected 2D image array, got shape {img.shape}")
     k = _normalize_kernel(kernel)
@@ -70,12 +70,12 @@ def dilate(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
 
 
 def opening(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
-    """Morphological opening: erosion followed by dilation."""
+    
     return dilate(erode(img, kernel), kernel)
 
 
 def closing(img: np.ndarray, kernel: Optional[np.ndarray] = None) -> np.ndarray:
-    """Morphological closing: dilation followed by erosion."""
+    
     return erode(dilate(img, kernel), kernel)
 
 
@@ -104,7 +104,7 @@ def connected_components_labeling(
     if not fg.any():
         return 1, labels
 
-    # Union-Find parent array (1-indexed labels; 0 reserved for background)
+    
     parent = [0]
 
     def find(x: int) -> int:
@@ -129,7 +129,7 @@ def connected_components_labeling(
         return rb
 
     next_label = 1
-    # Pass 1: raster scan checking already-visited causal neighbors
+    
     for r in range(h):
         row_fg = fg[r]
         if not row_fg.any():
@@ -161,7 +161,7 @@ def connected_components_labeling(
                     root = union(root, nb)
                 row_lbl[c] = root
 
-    # Pass 2: flatten union-find tree and compact labels to 1..K (in raster discovery order)
+    
     lut = np.zeros(next_label, dtype=np.int32)
     remap = np.zeros(next_label, dtype=np.int32)
     out_count = 1

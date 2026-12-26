@@ -1,4 +1,4 @@
-"""Unit tests for optional T6 pure-NumPy Core Vision algorithms vs OpenCV."""
+
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def test_t6_modules_use_pure_numpy_no_opencv_imports() -> None:
                 root = node.module.split(".")[0]
                 assert root not in forbidden, f"{fname} must not import {root}"
 
-    # Also verify warping.py contains NO for/while loops over pixels
+    
     warp_tree = ast.parse((base / "warping.py").read_text(encoding="utf-8"))
     loops = [n for n in ast.walk(warp_tree) if isinstance(n, (ast.For, ast.While))]
     assert len(loops) == 0, "warping.py must be fully vectorized with no loops"
@@ -69,13 +69,13 @@ def test_t6_homography_normalization_dlt_and_ransac() -> None:
     dst_h = src_h @ H_true.T
     dst = dst_h[:, :2] / dst_h[:, 2:3]
 
-    # Clean DLT matches true H and OpenCV findHomography
+    
     H_dlt = compute_homography_dlt(src, dst)
     H_cv, _ = cv2.findHomography(src.astype(np.float32), dst.astype(np.float32), 0)
     assert np.allclose(H_dlt, H_true, atol=1e-6)
     assert np.allclose(H_dlt, H_cv, atol=1e-4)
 
-    # RANSAC with 40% gross outliers + small Gaussian noise on inliers
+    
     dst_noisy = dst + rng.normal(0.0, 0.35, size=dst.shape)
     src_out = rng.uniform(0.0, 1000.0, size=(16, 2))
     dst_out = rng.uniform(0.0, 1000.0, size=(16, 2))
@@ -106,12 +106,12 @@ def test_t6_inverse_warping_bilinear_gray_and_color() -> None:
     assert float(diff.mean()) < 0.5
     assert int(diff[2:-2, 2:-2].max()) <= 3
 
-    # Color (3-channel) parity check
+    
     color = rng.integers(0, 256, size=(100, 120, 3), dtype=np.uint8)
     out_c_np = warp_perspective_bilinear(color, H, (140, 110), border_value=(10, 20, 30))
     out_c_cv = cv2.warpPerspective(color, H, (140, 110), flags=cv2.INTER_LINEAR, borderValue=(10, 20, 30))
     assert out_c_np.shape == out_c_cv.shape
-    # Random uniform noise [0..255] amplifies OpenCV's 5-bit fixed-point table rounding (~1.07 gray levels)
+    
     assert float(np.abs(out_c_np.astype(np.int32) - out_c_cv.astype(np.int32)).mean()) < 1.5
 
 
@@ -122,7 +122,7 @@ def test_t6_template_matching_ncc_vs_opencv_and_vs_ssd_lighting() -> None:
     tmpl[4:20, 4:8] = 0.8
     tmpl[4:8, 4:20] = 0.8
     tmpl[10:14, 4:16] = 0.8
-    # Embed template at (45, 70)
+    
     img[45:69, 70:94] = tmpl
 
     res_np = match_template_ncc(img, tmpl)
@@ -131,7 +131,7 @@ def test_t6_template_matching_ncc_vs_opencv_and_vs_ssd_lighting() -> None:
     assert float(np.max(np.abs(res_np - res_cv))) < 1e-4
     assert np.unravel_index(int(np.argmax(res_np)), res_np.shape) == (45, 70)
 
-    # Strong affine illumination shift: I' = 1.8 * I + 0.5
+    
     lit = img * 1.8 + 0.5
     ncc_lit = match_template_ncc(lit, tmpl)
     ssd_clean = match_template_ssd(img, tmpl)
@@ -139,9 +139,9 @@ def test_t6_template_matching_ncc_vs_opencv_and_vs_ssd_lighting() -> None:
     assert np.unravel_index(int(np.argmax(ncc_lit)), ncc_lit.shape) == (45, 70)
     assert float(ncc_lit[45, 70]) > 0.999
     assert float(ssd_clean[45, 70]) < 1e-4
-    # SSD explodes at the true target location under lighting shift (unlike invariant NCC = 1.0)
+    
     assert float(ssd_lit[45, 70]) > 100.0
-    # And when a second region matches the unshifted brightness, SSD picks the decoy while NCC ties/recovers true shape
+    
     lit_decoy = lit.copy()
     lit_decoy[5:29, 5:29] = tmpl.mean()
     assert np.unravel_index(int(np.argmin(match_template_ssd(lit_decoy, tmpl))), ssd_lit.shape) == (5, 5)
@@ -151,12 +151,12 @@ def test_t6_template_matching_ncc_vs_opencv_and_vs_ssd_lighting() -> None:
 def test_t6_morphology_and_connected_components_exact_match() -> None:
     rng = np.random.default_rng(9)
     binary = (rng.random((64, 72)) > 0.68).astype(np.uint8) * 255
-    # Add classic U-shape and diagonal bridge to exercise Union-Find equivalences
+    
     binary[10:35, 10:14] = 255
     binary[10:35, 28:32] = 255
     binary[31:35, 10:32] = 255
     binary[40:44, 40:44] = 255
-    binary[44:48, 44:48] = 255  # diagonal touch: 2 comps in 4-conn, 1 comp in 8-conn
+    binary[44:48, 44:48] = 255  
 
     k3 = np.ones((3, 3), dtype=np.uint8)
     assert np.array_equal(erode(binary, k3), cv2.erode(binary, k3))
@@ -175,12 +175,12 @@ def test_t6_morphology_and_connected_components_exact_match() -> None:
         assert len(np.unique(fg_pairs[:, 0])) == len(fg_pairs)
         assert len(np.unique(fg_pairs[:, 1])) == len(fg_pairs)
 
-    # Confirm diagonal squares specifically separate in 4-conn and merge in 8-conn
+    
     diag = np.zeros((10, 10), dtype=np.uint8)
     diag[2:4, 2:4] = 255
     diag[4:6, 4:6] = 255
-    assert connected_components_labeling(diag, connectivity=4)[0] == 3  # bg + 2
-    assert connected_components_labeling(diag, connectivity=8)[0] == 2  # bg + 1
+    assert connected_components_labeling(diag, connectivity=4)[0] == 3  
+    assert connected_components_labeling(diag, connectivity=8)[0] == 2  
 
 
 def test_t6_live_wordsearch_finds_all_words() -> None:

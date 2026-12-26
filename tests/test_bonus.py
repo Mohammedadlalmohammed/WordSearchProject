@@ -1,4 +1,4 @@
-"""Unit and integration tests for Bonus Tasks B1 (Arabic) and B2 (Free-Path Wasla Style)."""
+
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def test_b1_arabic_body_dots_separation_and_28_letter_accuracy() -> None:
 
 def test_b1_arabic_utf8_words_and_rtl_sheet_detection(tmp_path: Path) -> None:
     wfile = tmp_path / "words_ar.txt"
-    # Include UTF-8 BOM + tashkeel + alef variant to verify robust normalization
+
     wfile.write_text("\ufeffقَمَر\nأَمَل\nشمس\n#comment\n", encoding="utf-8")
     loaded = load_words(wfile, lang="ar")
     assert loaded == ["قمر", "امل", "شمس"]
@@ -96,7 +96,7 @@ def test_b1_arabic_utf8_words_and_rtl_sheet_detection(tmp_path: Path) -> None:
 
 def test_b2_freepath_trie_multiple_paths_and_no_reuse() -> None:
     engine = WordSearchEngine()
-    # PDF Page 8 reference grid: CAMERA bends, PIXEL straight, BAR has multiple paths
+
     grid = _pred_grid(FREEPATH_REF_GRID)
     matches = engine.search_free_paths(grid, ["CAMERA", "PIXEL", "BARE", "ZZZZZ"], allow_tolerant=False)
     by_w = {m.word: m for m in matches}
@@ -104,22 +104,22 @@ def test_b2_freepath_trie_multiple_paths_and_no_reuse() -> None:
     cam = by_w["CAMERA"]
     assert cam.found
     assert cam.direction_name == "FREE"
-    assert len(set(cam.cells)) == len(cam.cells)  # No cell reused
+    assert len(set(cam.cells)) == len(cam.cells)
     assert "".join(grid[r][c].char for r, c in cam.cells) == "CAMERA"
     assert not by_w["ZZZZZ"].found
 
-    # Construct a grid with 2 distinct paths for "CAT" and ensure cycle_path changes rendered overlay
+
     dup_grid = _pred_grid(["CAXX", "XTXX", "XXXX", "XXXX"])
-    # (0,0)C -> (0,1)A -> (1,1)T  AND? Add another T at (0,2):
+
     dup_grid = _pred_grid(["CATX", "XTXX", "XXXX", "XXXX"])
     dup_matches = engine.search_free_paths(dup_grid, ["CAT"], allow_tolerant=False)
     assert len(dup_matches[0].all_occurrences) == 2
 
-    # Ensure cells cannot be reused (e.g. "ACA" requires a second 'A', not bouncing C->A->C)
+
     no_reuse = engine.search_free_paths(_pred_grid(["CAXX", "XXXX", "XXXX", "XXXX"]), ["CAC"], allow_tolerant=False)
     assert not no_reuse[0].found
 
-    # Verify ARRenderer cycles between the 2 paths when cycle_path() ('n' key) is called
+
     renderer = ARRenderer()
     snap = FrameStateSnapshot(
         state=TrackingState.TRACK,

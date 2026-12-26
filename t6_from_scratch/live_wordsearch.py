@@ -45,7 +45,7 @@ from .morphology import closing, connected_components_labeling, opening
 from .template_matching import match_template_ncc
 from .warping import warp_perspective_bilinear
 
-# Clean 4-font subset for fast pure-NumPy NCC OCR during READ (still >= 4 fonts per spec)
+
 FAST_T6_FONTS = {"arial", "arial_bold", "times", "courier"}
 
 
@@ -54,12 +54,12 @@ def _isolate_and_normalize_glyph_t6(
     canvas_size: int,
     inner_box: int,
 ) -> GlyphFeatures:
-    """Isolate main glyph using T6 two-pass Connected Components Labeling (no cv2.connectedComponents)."""
+    
     ph, pw = bin_patch.shape[:2]
     if ph < 4 or pw < 4 or not bin_patch.any():
         return GlyphFeatures(valid=False, canvas=np.zeros((canvas_size, canvas_size), dtype=np.float32))
 
-    # T6 morphological opening cleanup removes single-pixel noise specks before CCL
+    
     cleaned = opening(bin_patch, np.ones((2, 2), dtype=np.uint8)) if min(ph, pw) >= 18 else bin_patch
     if not cleaned.any():
         cleaned = bin_patch
@@ -111,7 +111,7 @@ def _isolate_and_normalize_glyph_t6(
     bh, bw = crop.shape[:2]
     aspect_ratio = bw / float(max(bh, 1))
 
-    # Count internal holes purely via T6 4-connected CCL on inverted zero-padded crop
+    
     padded_bg = np.pad(crop == 0, pad_width=2, mode="constant", constant_values=True).astype(np.uint8) * 255
     n_bg, bg_labels = connected_components_labeling(padded_bg, connectivity=4)
     holes = 0
@@ -163,7 +163,7 @@ def _isolate_and_normalize_glyph_t6(
 
 
 class T6LetterReader:
-    """Template Matching OCR powered by T6 pure-NumPy morphology, CCL, and FFT-based NCC."""
+    
 
     def __init__(self, config: PipelineConfig) -> None:
         self.ocr_cfg = config.ocr
@@ -171,7 +171,7 @@ class T6LetterReader:
         subset = [t for t in base_reader.templates if t[0] in FAST_T6_FONTS]
         self.templates = subset if len(subset) >= 4 * 26 else base_reader.templates
         self.font_names = sorted({t[0] for t in self.templates})
-        # Cache FFT of zero-mean flipped templates keyed by (fft_h, fft_w) for fast live READ
+        
         self._fft_cache: Dict[Tuple[int, int], List[Tuple[str, float, np.ndarray]]] = {}
 
     def _get_cached_template_ffts(self, fft_h: int, fft_w: int) -> List[Tuple[str, float, np.ndarray]]:
@@ -226,7 +226,7 @@ class T6LetterReader:
                     atlas[r * stride : r * stride + canvas_sz, c * stride : c * stride + canvas_sz] = feat.canvas
             feats.append(row_f)
 
-        # Match every template using T6 zero-mean NCC equation (shared atlas FFT & prefix sums for live speed)
+        
         from .template_matching import _window_sums_2d
 
         ih, iw = atlas.shape
@@ -257,7 +257,7 @@ class T6LetterReader:
                     if val > raw_matrix[r, c, li]:
                         raw_matrix[r, c, li] = val
 
-        # Sanity cross-check reference import remains actively usable
+        
         _ = match_template_ncc
 
         preds: List[List[CellPrediction]] = []
@@ -298,7 +298,7 @@ class T6LetterReader:
         search_engine: WordSearchEngine,
         free_path: bool = False,
     ) -> Tuple[List[List[CellPrediction]], List[WordMatchResult], int]:
-        """Try all 4 rotations and select upright orientation by words found."""
+        
         best_score = -1.0
         best_rot_k = 0
         best_preds: Optional[List[List[CellPrediction]]] = None
@@ -320,7 +320,7 @@ class T6LetterReader:
                 best_rot_k = rot_k
                 best_preds = preds_r
                 best_matches = matches_r
-            # Fast live early-exit when all target words are matched cleanly with zero uncertainty
+            
             if len(words) > 0 and exact == len(words):
                 break
 
@@ -354,7 +354,7 @@ class T6LetterReader:
 
 
 class T6WordSearchLiveApp:
-    """Live AR Word Search Solver using T6 DLT, RANSAC, Bilinear Warp, NCC, and CCL."""
+    
 
     def __init__(self, words: Sequence[str], config: Optional[PipelineConfig] = None) -> None:
         self.config = config or PipelineConfig()
@@ -362,7 +362,7 @@ class T6WordSearchLiveApp:
         self.detector = GridDetector(self.config.grid)
         self.reader = T6LetterReader(self.config)
         self.search_engine = WordSearchEngine(self.config.ocr, lang=self.config.language)
-        self.renderer = ARRenderer(self.config.ar)
+        self.renderer = ARRenderer(self.config.ar, language=self.config.language)
         self.reset()
 
     def reset(self) -> None:
@@ -389,7 +389,7 @@ class T6WordSearchLiveApp:
         out_w = self._cols * self._cell_size
         out_h = self._rows * self._cell_size
         dst = np.array([[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]], dtype=np.float64)
-        # T6 pure-NumPy Normalized DLT homography
+        
         H = compute_homography_dlt(gc.astype(np.float64), dst)
         return H, np.linalg.inv(H)
 
@@ -399,9 +399,9 @@ class T6WordSearchLiveApp:
         snapshot: FrameStateSnapshot,
         fps: float,
         stage_ms: Dict[str, float],
-        debug: bool,
+
     ) -> np.ndarray:
-        """Project cached AR overlay onto live frame using T6 vectorized bilinear inverse warp."""
+        
         self.renderer._assign_word_colors(self.words)
         out = frame_bgr.copy()
         h, w = out.shape[:2]
@@ -431,7 +431,7 @@ class T6WordSearchLiveApp:
                 if rw > 0 and rh > 0:
                     out_w = snapshot.cols * snapshot.cell_size
                     out_h = snapshot.rows * snapshot.cell_size
-                    # Warp packed BGRA once (at half-scale ROI for smooth real-time FPS)
+                    
                     ov_bgra = np.dstack([ov_bgr, ov_a])
                     src_rect = np.array([[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]], dtype=np.float64)
                     w_half = max(1, rw // 2)
@@ -450,8 +450,8 @@ class T6WordSearchLiveApp:
                         a = (warped_a[mask].astype(np.float32) / 255.0)[:, None]
                         roi[mask] = np.clip(a * warped_bgr[mask].astype(np.float32) + (1.0 - a) * roi[mask].astype(np.float32), 0, 255).astype(np.uint8)
 
-        if debug:
-            self.renderer._draw_debug_overlay(out, snapshot, smoothed_gc, stage_ms)
+
+
         self.renderer._draw_status_bar(out, snapshot, self.words, fps, stage_ms)
         cv2.putText(
             out,
@@ -469,7 +469,7 @@ class T6WordSearchLiveApp:
         self,
         frame_bgr: np.ndarray,
         fps: float = 0.0,
-        debug: bool = False,
+
         instant_read: bool = False,
     ) -> Tuple[np.ndarray, FrameStateSnapshot, Dict[str, float]]:
         t0 = time.perf_counter()
@@ -519,7 +519,7 @@ class T6WordSearchLiveApp:
                         src = self._lk_pts[good].reshape(-1, 2).astype(np.float64)
                         dst = next_pts[good].reshape(-1, 2).astype(np.float64)
                         try:
-                            # T6 pure-NumPy RANSAC homography estimation!
+                            
                             H_step, in_mask = compute_homography_ransac(
                                 src, dst, reproj_thresh=4.0, max_iters=300, confidence=0.99, seed=42
                             )
@@ -553,7 +553,7 @@ class T6WordSearchLiveApp:
             else:
                 if self.state == TrackingState.READ and self._H is not None:
                     out_w, out_h = self._cols * self._cell_size, self._rows * self._cell_size
-                    # T6 pure-NumPy vectorized bilinear inverse warp for OCR!
+                    
                     warped_t6 = warp_perspective_bilinear(curr_gray, self._H, (out_w, out_h), border_value=255)
                     sharp = measure_normalized_sharpness(warped_t6)
                     if sharp >= self.config.video.blur_laplacian_threshold:
@@ -605,7 +605,7 @@ class T6WordSearchLiveApp:
             best_rot_k=self._best_rot_k,
         )
         timings = {"total": (time.perf_counter() - t0) * 1000.0}
-        rendered = self._render_with_t6_warp(work, snap, fps=fps, stage_ms=timings, debug=debug)
+        rendered = self._render_with_t6_warp(work, snap, fps=fps, stage_ms=timings)
         timings["total"] = (time.perf_counter() - t0) * 1000.0
         return rendered, snap, timings
 
@@ -619,14 +619,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--words", required=True, help="Path to target words text file.")
     parser.add_argument("--mode", choices=["classic", "freepath"], default="classic", help="classic or freepath (B2).")
     parser.add_argument("--mirror", action="store_true", help="Mirror live camera horizontally.")
-    parser.add_argument("--debug", action="store_true", help="Enable debug overlay ('d' toggle).")
+
     parser.add_argument("--no-display", action="store_true", help="Run headlessly without GUI.")
     parser.add_argument("--max-frames", type=int, default=None, help="Stop after N frames.")
     parser.add_argument("--save-dir", default="snapshots", help="Folder for 's' snapshots.")
     args = parser.parse_args(argv)
 
     words = load_words(args.words, lang="en")
-    cfg = PipelineConfig(search_mode=args.mode, mirror=args.mirror, debug=args.debug)
+    cfg = PipelineConfig(search_mode=args.mode, mirror=args.mirror)
     app = T6WordSearchLiveApp(words, cfg)
     save_dir = Path(args.save_dir)
     window_name = "T6 Live AR Word Search (NumPy Engine)"
@@ -635,7 +635,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     with VideoSource(source=args.source, target_size=(1280, 720)) as vs:
         if not args.no_display:
             cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
-        debug_on = args.debug
+
         paused = False
         last_rendered: Optional[np.ndarray] = None
         last_snap: Optional[FrameStateSnapshot] = None
@@ -650,7 +650,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     t0 = time.perf_counter()
                     med_fps = 1.0 / float(np.median(list(dts))) if dts else 0.0
                     rendered, snap, _ = app.process_frame(
-                        frame, fps=med_fps, debug=debug_on, instant_read=(vs.mode == "image")
+                        frame, fps=med_fps, instant_read=(vs.mode == "image")
                     )
                     dts.append(time.perf_counter() - t0)
                     last_rendered = rendered
@@ -666,8 +666,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                         break
                     if key in (ord("p"), ord(" ")):
                         paused = not paused
-                    elif key == ord("d"):
-                        debug_on = not debug_on
                     elif key == ord("m"):
                         app.config.mirror = not app.config.mirror
                         app.reset()

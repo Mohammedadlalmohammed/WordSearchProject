@@ -1,4 +1,4 @@
-"""Pure-NumPy Homography estimation: Normalized DLT and RANSAC (T6)."""
+
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def normalize_points(pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def _is_non_collinear_quad(pts: np.ndarray, area_eps: float = 1e-6) -> bool:
-    """Reject degenerate 4-point samples where any triple is nearly collinear."""
+    
     if pts.shape != (4, 2):
         return False
     triples = ((0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3))
@@ -74,8 +74,8 @@ def compute_homography_dlt(src_pts: np.ndarray, dst_pts: np.ndarray) -> np.ndarr
     xp = dst_n[:, 0]
     yp = dst_n[:, 1]
 
-    # Row 2i:   [-x, -y, -1,  0,  0,  0, x'*x, x'*y, x']
-    # Row 2i+1: [ 0,  0,  0, -x, -y, -1, y'*x, y'*y, y']
+    
+    
     A[0::2, 0] = -x
     A[0::2, 1] = -y
     A[0::2, 2] = -1.0
@@ -93,7 +93,7 @@ def compute_homography_dlt(src_pts: np.ndarray, dst_pts: np.ndarray) -> np.ndarr
     _, _, vt = np.linalg.svd(A)
     H_norm = vt[-1].reshape(3, 3)
 
-    # Denormalize: H = T_dst^-1 @ H_norm @ T_src
+    
     H = np.linalg.inv(T_dst) @ H_norm @ T_src
     if abs(H[2, 2]) > 1e-12:
         H = H / H[2, 2]
@@ -105,7 +105,7 @@ def compute_homography_dlt(src_pts: np.ndarray, dst_pts: np.ndarray) -> np.ndarr
 
 
 def _project_points(pts: np.ndarray, H: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Project (N, 2) points through 3x3 homography H, returning (proj_xy, valid_mask)."""
+    
     pts_h = np.concatenate([pts, np.ones((pts.shape[0], 1), dtype=np.float64)], axis=1)
     proj_h = pts_h @ H.T
     w = proj_h[:, 2]
@@ -169,7 +169,7 @@ def compute_homography_ransac(
             best_inliers = inliers
             best_err_sum = err_sum
 
-            # Adaptive iteration limit from current inlier ratio w
+            
             w = count / float(n)
             p_all_inliers = w ** 4
             if 0.0 < p_all_inliers < 1.0:
@@ -183,7 +183,7 @@ def compute_homography_ransac(
     if best_count < 4:
         raise RuntimeError("RANSAC failed to find a valid homography with >= 4 inliers")
 
-    # Refit final DLT homography on all consensus inliers
+    
     H_final = compute_homography_dlt(src[best_inliers], dst[best_inliers])
     proj_final, valid_final = _project_points(src, H_final)
     final_inliers = valid_final & (np.sum((proj_final - dst) ** 2, axis=1) <= thresh2)

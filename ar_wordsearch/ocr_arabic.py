@@ -1,4 +1,4 @@
-"""Two-step classical Arabic isolated-letter OCR: Body Template Matching + Dot Count/Position (B1)."""
+
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .video import FramePreprocessor
 
 ARABIC_LETTERS = list("ابتثجحخدذرزسشصضطظعغفقكلمنهوي")
 
-# Body-shape families matching the B1 specification (letters sharing base body form)
+
 ARABIC_FAMILIES: Dict[str, Tuple[str, ...]] = {
     "alif": ("ا",),
     "baa_group": ("ب", "ت", "ث", "ن", "ي"),
@@ -40,7 +40,7 @@ LETTER_TO_FAMILY: Dict[str, str] = {
     ch: fam for fam, chars in ARABIC_FAMILIES.items() for ch in chars
 }
 
-# Canonical (dot_count, dot_position) signature per isolated Arabic letter
+
 ARABIC_DOT_SIGNATURES: Dict[str, Tuple[int, str]] = {
     "ا": (0, "none"),
     "ب": (1, "below"),
@@ -88,13 +88,13 @@ ARABIC_EXPECTED_HOLES: Dict[str, int] = {
 
 @dataclass
 class BodyAndDots:
-    """Result of Connected Components separation of Arabic letter body from dots."""
+    
 
     valid: bool
     body_mask: np.ndarray
     dots_mask: np.ndarray
     dot_count: int
-    dot_position: str  # "none" | "above" | "below"
+    dot_position: str  
     dot_component_count: int
     body_canvas: np.ndarray
     body_aspect: float = 1.0
@@ -137,7 +137,7 @@ def separate_body_and_dots(
         area = int(stats[lbl, cv2.CC_STAT_AREA])
         if area < 2:
             continue
-        # Reject thin border line fragments hugging the edge
+        
         touches_border = x <= 0 or y <= 0 or (x + bw) >= pw or (y + bh) >= ph
         is_line = (bw > 0.85 * pw and bh <= max(3, int(0.14 * ph))) or (
             bh > 0.85 * ph and bw <= max(3, int(0.14 * pw))
@@ -168,9 +168,9 @@ def separate_body_and_dots(
     body_mask = (labels == body_lbl).astype(np.uint8) * 255
     dots_mask = np.zeros_like(body_mask)
 
-    # Identify dot components vs kaf's inner hamza mark (larger & taller mark inside 'ك')
+    
     dot_entries: List[Tuple[int, float, float, int, int, int]] = []
-    # Dynamic size bounds relative to body size
+    
     max_dot_dim = max(6, int(0.55 * max(bbw, bbh)))
     pad_x = max(5, int(0.40 * bbw))
     pad_y = max(10, int(1.25 * bbh))
@@ -184,11 +184,11 @@ def separate_body_and_dots(
         dcx = float(centroids[lbl, 0])
         dcy = float(centroids[lbl, 1])
 
-        # Ignore distant dust outside neighborhood of the letter body
+        
         if not (bx0 - pad_x <= dcx <= bx1 + pad_x and by0 - pad_y <= dcy <= by1 + pad_y):
             continue
 
-        # Keep ك's inner kaf-hamza attached to body (taller mark inside ك's crook, ~10-40% of body area)
+        
         is_kaf_mark = (
             area >= 0.095 * body_area
             and bh >= max(7, int(bw * 1.10))
@@ -203,14 +203,14 @@ def separate_body_and_dots(
         if area > 0.25 * body_area or max(bw, bh) > max_dot_dim:
             continue
 
-        # Tiny 1-2px isolated speckles far from body vertically
+        
         if area <= 2 and (dcy < by0 - 0.8 * bbh or dcy > by1 + 0.8 * bbh):
             continue
 
         dot_entries.append((lbl, dcx, dcy, bw, bh, area))
         dots_mask[labels == lbl] = 255
 
-    # Estimate true dot count (splitting merged 2-dot bars / 3-dot triangles when fonts touch dots)
+    
     raw_cc_dots = len(dot_entries)
     dot_count = 0
     dot_pos = "none"
@@ -225,9 +225,9 @@ def separate_body_and_dots(
         for _, _, _, bw, bh, area in dot_entries:
             aspect = bw / float(max(bh, 1))
             if raw_cc_dots == 1:
-                # In Arabic fonts, a single dot is nearly square/round (aspect <= 1.25).
-                # A horizontally merged 2-dot bar has aspect >= 1.32 and width >= 0.24 * body_w.
-                # A fully merged 3-dot triangle is both wider and taller than a 2-dot bar.
+                
+                
+                
                 if aspect >= 1.32 and bw >= max(7, int(0.26 * bbw)):
                     est = 3 if bh >= max(9, int(0.45 * bbh)) else 2
                 elif bh >= max(9, int(0.42 * bbh)) and bw >= max(9, int(0.32 * bbw)):
@@ -235,7 +235,7 @@ def separate_body_and_dots(
                 else:
                     est = 1
             elif raw_cc_dots == 2:
-                # In Arial/Times, ش and ث render as 1 single dot + 1 merged 2-dot bar
+                
                 if (aspect >= 1.32 and area >= 1.45 * min_area) or area >= 1.85 * min_area:
                     est = 2
                 else:
@@ -246,9 +246,9 @@ def separate_body_and_dots(
 
         dot_count = min(3, max(1, dot_count))
 
-    # Normalize body mask (permissive min_area_frac keeps thin isolated 'ا')
+    
     feat = _isolate_and_normalize_glyph(body_mask, canvas_size, inner_box, min_area_frac=0.004)
-    # Flag suspected dot loss when cell height is very small
+    
     dot_loss_suspected = bbh < 16
 
     return BodyAndDots(
@@ -267,7 +267,7 @@ def separate_body_and_dots(
 
 
 class ArabicLetterReader:
-    """Two-step Arabic isolated-letter reader: Step 1 Body Template -> Step 2 Dot Count/Position (B1)."""
+    
 
     def __init__(
         self,
@@ -277,7 +277,7 @@ class ArabicLetterReader:
     ) -> None:
         self.config = config or OCRConfig()
         self.font_names: List[str] = []
-        # Store body templates keyed by (font_name, family_name, canonical_letter, canvas)
+        
         self.body_templates: List[Tuple[str, str, str, np.ndarray]] = []
         self._load_templates(assets_path, use_clean_body_fonts=use_clean_body_fonts)
 
@@ -301,7 +301,7 @@ class ArabicLetterReader:
         tmpl_sz = self.config.template_size
         inner = self.config.inner_box_size
 
-        # Fonts with cleanly separated dots produce the cleanest body templates
+        
         clean_set = {"tahoma", "tahoma_bold", "segoe_ui", "segoe_ui_bold", "times", "times_bold"}
         for fi, fname in enumerate(fonts):
             if use_clean_body_fonts and fname not in clean_set:
@@ -313,7 +313,7 @@ class ArabicLetterReader:
                 sep = separate_body_and_dots(bw, canvas_size=tmpl_sz, inner_box=inner)
                 if not sep.valid:
                     continue
-                # Guard: for fonts where dots touch the body (e.g. arial 'غ'/'ي'), skip corrupted template
+                
                 exp_dots, _ = ARABIC_DOT_SIGNATURES[ch]
                 if exp_dots > 0 and sep.dot_component_count == 0:
                     continue
@@ -325,41 +325,41 @@ class ArabicLetterReader:
         body_scores_by_letter: Dict[str, float],
         sep: BodyAndDots,
     ) -> List[Tuple[str, float]]:
-        """Two-step resolution: Step 1 select family from body templates, Step 2 disambiguate via dots."""
-        # Step 1: family score = max body NCC among members of that family
+        
+        
         family_scores: Dict[str, float] = {}
         for fam, members in ARABIC_FAMILIES.items():
             family_scores[fam] = max(body_scores_by_letter.get(ch, 0.0) for ch in members)
 
-        # Step 2: combine family body score with dot-signature compatibility
+        
         final_scores: Dict[str, float] = {}
         for ch in ARABIC_LETTERS:
             fam = LETTER_TO_FAMILY[ch]
             fam_sc = family_scores[fam]
             own_sc = body_scores_by_letter.get(ch, fam_sc)
-            # Blend family score with own exact body shape (keeps ب/ت/ث/ن/ي grouped while
-            # letting ن/ي bowl geometry serve as a secondary tie-breaker when dots blur)
+            
+            
             base = 0.65 * fam_sc + 0.35 * own_sc
 
             exp_cnt, exp_pos = ARABIC_DOT_SIGNATURES[ch]
             if sep.dot_count == exp_cnt and sep.dot_position == exp_pos:
                 dot_adj = 0.16
             elif exp_cnt > 0 and sep.dot_count > 0 and sep.dot_position == exp_pos:
-                # Same side (above/below) but slightly off count (e.g. 2 vs 3 merged dots)
+                
                 diff = abs(sep.dot_count - exp_cnt)
                 dot_adj = -0.06 * diff
             elif exp_cnt == 0 and sep.dot_count == 0:
                 dot_adj = 0.16
             elif exp_cnt > 0 and sep.dot_count == 0:
-                # Penalize missing dot, slightly softer if low resolution makes dot loss plausible
+                
                 dot_adj = -0.14 if sep.dot_loss_suspected else -0.22
             elif exp_cnt == 0 and sep.dot_count > 0:
                 dot_adj = -0.24
             else:
-                # Wrong side (above vs below) -> strong penalty
+                
                 dot_adj = -0.32
 
-            # Body hole-count consistency separates ص/ط/ف/ق/م/و/ه (1 hole) from س/ش/ل/ح (0 holes)
+            
             hole_adj = 0.0
             if not sep.dot_loss_suspected:
                 exp_h = ARABIC_EXPECTED_HOLES.get(ch, 0)
@@ -379,7 +379,7 @@ class ArabicLetterReader:
         row: int = 0,
         col: int = 0,
     ) -> Tuple[CellPrediction, BodyAndDots]:
-        """Classify a single binary white-on-black Arabic cell patch."""
+        
         sep = separate_body_and_dots(
             cell_bin, canvas_size=self.config.canvas_size, inner_box=self.config.inner_box_size
         )
@@ -432,7 +432,7 @@ class ArabicLetterReader:
         cols: int,
         use_secondary_features: bool = True,
     ) -> List[List[CellPrediction]]:
-        """Read all RxC Arabic cells using batched OpenCV matchTemplate on isolated bodies + dots."""
+        
         h, w = warped_gray.shape[:2]
         ink = self._binarize_warped_grid(warped_gray, rows, cols)
 
@@ -448,7 +448,7 @@ class ArabicLetterReader:
 
         for r in range(rows):
             row_seps: List[BodyAndDots] = []
-            # Slight vertical overlap padding catches dots sitting near top/bottom cell borders
+            
             y_pad = max(2, int(round(cell_h * 0.08)))
             y0 = max(0, int(round(r * cell_h)) - y_pad)
             y1 = min(h, int(round((r + 1) * cell_h)) + y_pad)
@@ -546,7 +546,7 @@ class ArabicLetterReader:
         use_secondary_features: bool = True,
         free_path: bool = False,
     ) -> Tuple[List[List[CellPrediction]], List[WordMatchResult], int]:
-        """Try all 4 rotations and pick orientation maximizing found Arabic words."""
+        
         best_score = -1.0
         best_rot_k = 0
         best_preds_rot: Optional[List[List[CellPrediction]]] = None

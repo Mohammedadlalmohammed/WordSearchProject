@@ -25,7 +25,7 @@ WINDOWS_FONTS = [
 
 
 def render_ttf_glyph(font_path: str, letter: str, size: int = 64) -> np.ndarray:
-    """Render a single uppercase glyph white-on-black on a 64x64 canvas."""
+    
     img = Image.new("L", (size, size), 0)
     draw = ImageDraw.Draw(img)
     font = ImageFont.truetype(font_path, int(size * 0.76))
@@ -54,7 +54,7 @@ def main() -> None:
         font_stack = [render_ttf_glyph(fpath, ch) for ch in letters]
         glyphs.append(np.stack(font_stack, axis=0))
 
-    # Also include 2 OpenCV Hershey fonts in the saved bank for reference consistency
+    
     hershey_fonts = [
         ("hershey_simplex", cv2.FONT_HERSHEY_SIMPLEX, 2),
         ("hershey_duplex", cv2.FONT_HERSHEY_DUPLEX, 2),
@@ -70,7 +70,7 @@ def main() -> None:
             font_stack.append(canvas)
         glyphs.append(np.stack(font_stack, axis=0))
 
-    glyph_array = np.stack(glyphs, axis=0)  # (num_fonts, 26, 64, 64)
+    glyph_array = np.stack(glyphs, axis=0)  
     np.savez_compressed(
         out_path,
         fonts=np.array(font_names),

@@ -1,4 +1,4 @@
-"""8-direction Word Search Engine with tolerant low-confidence substitution (T3)."""
+
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from .grid import DIRECTIONS_8
 
 @dataclass
 class CellPrediction:
-    """Recognition output for a single grid cell."""
+    
 
     row: int
     col: int
     char: str
     confidence: float
-    candidates: List[Tuple[str, float]]  # Top-K distinct (letter, score)
+    candidates: List[Tuple[str, float]]
     holes: int = 0
     aspect_ratio: float = 1.0
     raw_char: str = ""
@@ -29,7 +29,7 @@ class CellPrediction:
 
 @dataclass
 class WordOccurrence:
-    """One matched occurrence of a word in the grid."""
+    
 
     word: str
     start_cell: Tuple[int, int]
@@ -43,12 +43,12 @@ class WordOccurrence:
 
 @dataclass
 class WordMatchResult:
-    """Search result summary for one target word."""
+    
 
     word: str
     found: bool
     uncertain: bool = False
-    status: str = "NOT_FOUND"  # FOUND | FOUND_UNCERTAIN | NOT_FOUND
+    status: str = "NOT_FOUND"
     start_cell: Optional[Tuple[int, int]] = None
     direction: Optional[Tuple[int, int]] = None
     direction_name: Optional[str] = None
@@ -59,14 +59,14 @@ class WordMatchResult:
 
 
 def _normalize_word(raw_word: str, lang: str = "en") -> str:
-    """Normalize English or UTF-8 Arabic word (stripping punctuation, BOM, and tashkeel)."""
+    
     w = raw_word.strip().lstrip("\ufeff")
     if not w:
         return ""
     if lang == "ar" or any("\u0600" <= ch <= "\u06ff" for ch in w):
-        # Remove Arabic diacritics (tashkeel) and tatweel, keep base Arabic letters
+
         w = re.sub(r"[\u064b-\u065f\u0670\u0640]", "", w)
-        # Normalize alef variants and alef maqsura for standard 28-letter isolated grids
+
         trans = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي"})
         w = w.translate(trans)
         w = re.sub(r"[^\u0621-\u064a]", "", w)
@@ -75,7 +75,7 @@ def _normalize_word(raw_word: str, lang: str = "en") -> str:
 
 
 def load_words(path: Path | str, lang: str = "en") -> List[str]:
-    """Load target words from a UTF-8 text file (one per line, English or Arabic)."""
+    
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Words file not found: {p}")
@@ -83,7 +83,7 @@ def load_words(path: Path | str, lang: str = "en") -> List[str]:
     seen = set()
     for raw_line in p.read_text(encoding="utf-8-sig").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#"):
+        if not line:
             continue
         cleaned = _normalize_word(line, lang=lang)
         if cleaned and cleaned not in seen:
@@ -93,7 +93,7 @@ def load_words(path: Path | str, lang: str = "en") -> List[str]:
 
 
 class _TrieNode:
-    """Node for prefix pruning during B2 free-path backtracking."""
+    
 
     __slots__ = ("children", "words")
 
@@ -103,7 +103,7 @@ class _TrieNode:
 
 
 class WordTrie:
-    """Prefix Trie over target words for early backtracking pruning (B2)."""
+    
 
     def __init__(self, words: Sequence[str] = ()) -> None:
         self.root = _TrieNode()
@@ -123,7 +123,7 @@ class WordTrie:
 
 
 class WordSearchEngine:
-    """Searches a recognized letter grid in 8 directions (classic or B2 Trie free-path)."""
+    
 
     def __init__(self, config: Optional[OCRConfig] = None, lang: str = "en") -> None:
         self.config = config or OCRConfig()
@@ -134,7 +134,7 @@ class WordSearchEngine:
         grid: Sequence[Sequence[CellPrediction]],
         word: str,
     ) -> List[WordOccurrence]:
-        """Find all exact matches of `word` in 8 directions, deduplicating palindrome mirrors."""
+        
         rows = len(grid)
         cols = len(grid[0]) if rows > 0 else 0
         wlen = len(word)
@@ -183,7 +183,7 @@ class WordSearchEngine:
                     if not matched:
                         continue
 
-                    # Deduplicate reverse-direction match on the exact same cell sequence for palindromes
+
                     if is_palindrome:
                         cset = frozenset(cells)
                         if cset in seen_cell_sets:
@@ -210,7 +210,7 @@ class WordSearchEngine:
         grid: Sequence[Sequence[CellPrediction]],
         word: str,
     ) -> Optional[WordOccurrence]:
-        """Search allowing 1 or 2 low-confidence cell substitutions from top-K candidates."""
+        
         rows = len(grid)
         cols = len(grid[0]) if rows > 0 else 0
         wlen = len(word)
@@ -243,8 +243,8 @@ class WordSearchEngine:
                             score_sum += cell.confidence
                             continue
 
-                        # Must allow substitution only when top-1 isn't overwhelmingly confident
-                        # and target_ch appears in top-K candidates with plausible score
+
+
                         cand_score = None
                         for cand_ch, c_score in cell.candidates:
                             if cand_ch == target_ch:
@@ -274,11 +274,11 @@ class WordSearchEngine:
                         continue
 
                     mean_score = score_sum / float(wlen)
-                    # Guard against spurious uncertain matches on totally wrong cells
+
                     if mean_score < 0.58:
                         continue
 
-                    # Prefer fewer substitutions, then higher average confidence
+
                     rank_score = mean_score - 0.08 * len(subs)
                     if best_occ is None or rank_score > best_occ.score:
                         best_occ = WordOccurrence(
@@ -301,7 +301,7 @@ class WordSearchEngine:
         allow_tolerant: bool = True,
         max_paths_per_word: int = 64,
     ) -> List[WordMatchResult]:
-        """B2 Wasla-style free-path search using Trie pruning and 8-neighbor backtracking without reuse."""
+        
         rows = len(grid)
         cols = len(grid[0]) if rows > 0 else 0
         norm_words: List[str] = []
@@ -366,7 +366,7 @@ class WordSearchEngine:
                     dfs(r, c, start_node, [(r, c)], confs[r][c])
                     visited[r][c] = False
 
-        # Optional tolerant pass (1 low-confidence substitution) for words with 0 exact paths
+
         def _find_tolerant_free_path(word: str) -> Optional[WordOccurrence]:
             wlen = len(word)
             if wlen < 3:
@@ -501,7 +501,7 @@ class WordSearchEngine:
         allow_tolerant: bool = True,
         free_path: bool = False,
     ) -> List[WordMatchResult]:
-        """Search all words in `words` against `grid` (straight-line or B2 free-path)."""
+        
         if free_path:
             return self.search_free_paths(grid, words, allow_tolerant=allow_tolerant)
         results: List[WordMatchResult] = []

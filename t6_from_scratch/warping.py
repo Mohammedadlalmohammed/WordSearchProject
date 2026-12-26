@@ -1,4 +1,4 @@
-"""Pure-NumPy vectorized Inverse Perspective Warping with Bilinear Interpolation (T6)."""
+
 
 from __future__ import annotations
 
@@ -35,12 +35,12 @@ def warp_perspective_bilinear(
 
     H_inv = np.linalg.inv(H)
 
-    # Vectorized destination pixel coordinate grid
+    
     xs = np.arange(out_w, dtype=np.float64)
     ys = np.arange(out_h, dtype=np.float64)
-    dst_x, dst_y = np.meshgrid(xs, ys)  # (out_h, out_w)
+    dst_x, dst_y = np.meshgrid(xs, ys)  
 
-    # Apply H_inv in homogeneous coordinates: [u, v, w]^T = H_inv @ [dst_x, dst_y, 1]^T
+    
     u = H_inv[0, 0] * dst_x + H_inv[0, 1] * dst_y + H_inv[0, 2]
     v = H_inv[1, 0] * dst_x + H_inv[1, 1] * dst_y + H_inv[1, 2]
     w = H_inv[2, 0] * dst_x + H_inv[2, 1] * dst_y + H_inv[2, 2]
@@ -49,10 +49,10 @@ def warp_perspective_bilinear(
     src_x = np.where(np.abs(w) > 1e-12, u / safe_w, -1.0)
     src_y = np.where(np.abs(w) > 1e-12, v / safe_w, -1.0)
 
-    # Valid pixels strictly within source [0, W-1] x [0, H-1]
+    
     valid = (src_x >= 0.0) & (src_x <= src_w - 1.0) & (src_y >= 0.0) & (src_y <= src_h - 1.0)
 
-    # Bilinear neighbor coordinates (clamped so indexing is safe everywhere)
+    
     x0 = np.floor(src_x).astype(np.int64)
     y0 = np.floor(src_y).astype(np.int64)
     x1 = x0 + 1

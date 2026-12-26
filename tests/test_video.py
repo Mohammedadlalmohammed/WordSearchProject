@@ -1,4 +1,4 @@
-"""Unit tests for T1: VideoSource, preprocessing, synthetic noise/blur, PSNR, and timing."""
+
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from ar_wordsearch.video import (
 
 
 def test_video_source_image_and_folder_and_video(tmp_path: Path) -> None:
-    # 1. Single image
+    
     img = np.full((600, 800, 3), 128, dtype=np.uint8)
     img_path = tmp_path / "single.png"
     cv2.imwrite(str(img_path), img)
@@ -38,7 +38,7 @@ def test_video_source_image_and_folder_and_video(tmp_path: Path) -> None:
         ok2, _ = vs.read()
         assert not ok2
 
-    # 2. Image folder (natural sorting: frame2 before frame10)
+    
     folder = tmp_path / "frames"
     folder.mkdir()
     for idx, val in [(10, 200), (2, 100), (1, 50)]:
@@ -55,7 +55,7 @@ def test_video_source_image_and_folder_and_video(tmp_path: Path) -> None:
             means.append(int(f[0, 0, 0]))
         assert means == [50, 100, 200]
 
-    # 3. Video file
+    
     vid_path = tmp_path / "clip.mp4"
     writer = cv2.VideoWriter(str(vid_path), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, (640, 360))
     for k in range(5):
@@ -88,7 +88,7 @@ def test_downscale_and_aspect_fit() -> None:
     portrait = np.full((800, 400, 3), 200, dtype=np.uint8)
     fit = resize_aspect_fit(portrait, 1280, 720)
     assert fit.shape == (720, 1280, 3)
-    # Left/right padded bars are black, center has content
+    
     assert fit[360, 0, 0] == 0
     assert fit[360, 640, 0] == 200
 
@@ -108,16 +108,16 @@ def test_preprocessing_denoise_lighting_blur_psnr() -> None:
     den_med = FramePreprocessor.denoise(sp_noisy, method="median", ksize=3)
     assert compute_psnr(clean, den_med) > compute_psnr(clean, sp_noisy) + 5.0
 
-    # Uneven lighting: background normalization + adaptive outperforms raw Otsu
+    
     lit = add_uneven_lighting(clean, min_gain=0.25, max_gain=1.15, angle_deg=0.0)
     otsu = FramePreprocessor.binarize(lit, method="otsu", invert=True)
     norm = FramePreprocessor.background_normalization(lit)
     adap = FramePreprocessor.binarize(norm, method="adaptive", invert=True)
-    # Clean letter is inside central box [40:200, 40:200], outer background should stay mostly 0
+    
     assert (adap[:30, :] > 0).mean() < 0.05
-    assert (otsu[:, :40] > 0).mean() > 0.5  # Otsu turns dark shadow region black/foreground
+    assert (otsu[:, :40] > 0).mean() > 0.5  
 
-    # Motion blur sharply lowers normalized sharpness
+    
     blurred = add_motion_blur(clean, kernel_size=15, angle_deg=15.0)
     assert measure_normalized_sharpness(blurred) < 0.4 * measure_normalized_sharpness(clean)
 

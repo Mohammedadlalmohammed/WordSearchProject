@@ -25,7 +25,7 @@ ARABIC_FONTS = [
 
 
 def render_arabic_glyph(font_path: str, letter: str, size: int = 80) -> np.ndarray:
-    """Render a single isolated Arabic letter centered white-on-black."""
+    
     img = Image.new("L", (size, size), 0)
     draw = ImageDraw.Draw(img)
     font = ImageFont.truetype(font_path, int(size * 0.62))
@@ -47,7 +47,7 @@ def main() -> None:
         font_stack = [render_arabic_glyph(fpath, ch) for ch in ARABIC_LETTERS]
         glyphs.append(np.stack(font_stack, axis=0))
 
-    arr = np.stack(glyphs, axis=0)  # (num_fonts, 28, 80, 80)
+    arr = np.stack(glyphs, axis=0)  
     np.savez_compressed(
         out_path,
         fonts=np.array(font_names),

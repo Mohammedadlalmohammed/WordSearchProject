@@ -1,4 +1,4 @@
-"""5-State Tracking Machine (SEARCH -> LOCK -> READ -> TRACK -> LOST) with LK Optical Flow, ORB verification, Temporal Voting, and Occlusion Detection (T4)."""
+
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .video import FramePreprocessor, measure_normalized_sharpness
 
 
 class TrackingState(str, Enum):
-    """Explicit 5 states required for T4 state machine."""
+    
 
     SEARCH = "SEARCH"
     LOCK = "LOCK"
@@ -29,24 +29,24 @@ class TrackingState(str, Enum):
 
 @dataclass
 class FrameStateSnapshot:
-    """Per-frame output produced by the tracking & recognition state machine."""
+    
 
     state: TrackingState
     frame_index: int
     has_pose: bool = False
-    corners_frame: Optional[np.ndarray] = None        # (4, 2) outer grid corners
-    grid_corners_frame: Optional[np.ndarray] = None   # (4, 2) tight cell-grid corners
-    homography: Optional[np.ndarray] = None           # frame -> canonical warped grid
-    homography_inv: Optional[np.ndarray] = None       # canonical warped grid -> frame
+    corners_frame: Optional[np.ndarray] = None        
+    grid_corners_frame: Optional[np.ndarray] = None   
+    homography: Optional[np.ndarray] = None           
+    homography_inv: Optional[np.ndarray] = None       
     rows: int = 0
     cols: int = 0
     cell_size: int = 48
     predictions: List[List[CellPrediction]] = field(default_factory=list)
     word_matches: List[WordMatchResult] = field(default_factory=list)
-    occluded_mask: Optional[np.ndarray] = None        # bool (rows, cols)
+    occluded_mask: Optional[np.ndarray] = None        
     occlusion_ratio: float = 0.0
-    inlier_points: Optional[np.ndarray] = None        # (N, 2)
-    outlier_points: Optional[np.ndarray] = None       # (M, 2)
+    inlier_points: Optional[np.ndarray] = None        
+    outlier_points: Optional[np.ndarray] = None       
     reprojection_error: float = 0.0
     blur_score: float = 0.0
     is_blurred: bool = False
@@ -62,7 +62,7 @@ def _compute_homography_reproj_error(
     H: np.ndarray,
     inlier_mask: np.ndarray,
 ) -> float:
-    """Compute RMSE reprojection error (px) over RANSAC inliers."""
+    
     mask = inlier_mask.ravel().astype(bool)
     if not mask.any():
         return 999.0
@@ -81,12 +81,12 @@ def _seed_lk_points_in_grid(
     H_inv: Optional[np.ndarray] = None,
     cell_size: int = 48,
 ) -> np.ndarray:
-    """Sample Shi-Tomasi corners inside the grid region, excluding occluded cells if known."""
+    
     h, w = gray.shape[:2]
     mask = np.zeros((h, w), dtype=np.uint8)
     poly = np.round(corners).astype(np.int32).reshape(-1, 1, 2)
     cv2.fillPoly(mask, [poly], 255)
-    # Slightly dilate mask to keep strong outer black grid frame corners
+    
     mask = cv2.dilate(mask, np.ones((9, 9), dtype=np.uint8), iterations=1)
 
     if occluded_mask is not None and H_inv is not None and occluded_mask.any():
@@ -116,7 +116,7 @@ def _seed_lk_points_in_grid(
 
 
 def _prep_occ_norm(gray: np.ndarray, rows: int, cols: int, sub_cs: int = 16) -> np.ndarray:
-    """Downscale warped grid to sub_cs px/cell and apply fast background illumination division."""
+    
     sw = cols * sub_cs
     sh = rows * sub_cs
     small = cv2.resize(gray, (sw, sh), interpolation=cv2.INTER_AREA)
@@ -151,7 +151,7 @@ def _compute_cell_occlusion_and_similarity(
 
     pad = 1
     inner = sub_cs - 2 * pad
-    # Reshape to (rows, cols, inner, inner) for vectorized NCC across all cells
+    
     ref_blocks = (
         ref_norm.reshape(rows, sub_cs, cols, sub_cs)
         .transpose(0, 2, 1, 3)[:, :, pad : sub_cs - pad, pad : sub_cs - pad]
@@ -170,7 +170,7 @@ def _compute_cell_occlusion_and_similarity(
     nccs = np.where(denom > 1e-3, num / np.maximum(denom, 1e-3), np.where(ref_std > 12.0, 0.0, 1.0))
     occ = nccs < corr_thresh
 
-    # Vectorized 4-half partial-occlusion guard on boundary cells
+    
     hm = inner // 2
     for sy, sx in (
         (slice(None), slice(0, hm)),
@@ -193,7 +193,7 @@ def _compute_cell_occlusion_and_similarity(
 
 
 class TrackingStateMachine:
-    """Manages grid detection, LK/ORB pose tracking, temporal voting, and occlusion masking."""
+    
 
     def __init__(
         self,
@@ -213,7 +213,7 @@ class TrackingStateMachine:
         elif config.language == "ar":
             from .ocr_arabic import ArabicLetterReader
 
-            self.letter_reader = ArabicLetterReader(config.ocr)  # type: ignore[assignment]
+            self.letter_reader = ArabicLetterReader(config.ocr)  
         else:
             self.letter_reader = LetterReader(config.ocr)
         self.search_engine = search_engine or WordSearchEngine(
@@ -226,7 +226,7 @@ class TrackingStateMachine:
         self.reset()
 
     def reset(self) -> None:
-        """Reset state machine back to SEARCH, clearing cached board and pose."""
+        
         self.state = TrackingState.SEARCH
         self.frame_index = 0
         self.full_detection_count = 0
@@ -242,7 +242,7 @@ class TrackingStateMachine:
         self._cols: int = 0
         self._cell_size: int = self.config.grid.warp_cell_size
 
-        # Lock / Read buffers
+        
         self._lock_stable_count: int = 0
         self._read_frames_collected: int = 0
         self._best_rot_k: Optional[int] = None
@@ -250,7 +250,7 @@ class TrackingStateMachine:
         self._vote_counts: Optional[List[List[int]]] = None
         self._last_char_matrix: Optional[Tuple[Tuple[str, ...], ...]] = None
 
-        # Reference keyframe data for zero-drift tracking & occlusion / sheet-swap checks
+        
         self._ref_warped_gray: Optional[np.ndarray] = None
         self._ref_occ_norm_small: Optional[np.ndarray] = None
         self._ref_orb_kp: Optional[List[cv2.KeyPoint]] = None
@@ -305,7 +305,7 @@ class TrackingStateMachine:
             return False, None, None, empty_pts, empty_pts, 999.0, 999.0
 
         good_mask = status.ravel() == 1
-        # Forward-backward consistency check
+        
         if int(good_mask.sum()) >= self.config.tracker.min_inliers:
             back_pts, back_status, _ = cv2.calcOpticalFlowPyrLK(
                 curr_gray,
@@ -360,7 +360,7 @@ class TrackingStateMachine:
             return False, None, None, dst[inliers_bool], dst[~inliers_bool], reproj_err, 999.0
 
         h_img, w_img = curr_gray.shape[:2]
-        # Reject wild off-screen explosion
+        
         if (
             new_corners[:, 0].min() < -0.5 * w_img
             or new_corners[:, 0].max() > 1.5 * w_img
@@ -383,7 +383,7 @@ class TrackingStateMachine:
         )
 
     def _refine_pose_against_reference(self, curr_gray: np.ndarray) -> bool:
-        """Align tracked pose directly against reference warped grid using ORB features (no full detection)."""
+        
         if (
             self._ref_warped_gray is None
             or self._ref_orb_desc is None
@@ -412,7 +412,7 @@ class TrackingStateMachine:
         if H_delta is None or mask is None or int(mask.sum()) < 10:
             return False
 
-        # Only apply gentle drift correction (reject giant outlier snaps)
+        
         shift = np.linalg.norm(
             cv2.perspectiveTransform(
                 np.array([[[0, 0], [out_w, out_h]]], dtype=np.float32), H_delta
@@ -432,7 +432,7 @@ class TrackingStateMachine:
         if not _is_valid_quad(refined_grid_corners):
             return False
 
-        # Map outer corners via H_inv @ H_prev
+        
         delta_frame = H_new_inv @ self._H
         refined_corners = cv2.perspectiveTransform(
             self._corners.reshape(-1, 1, 2), delta_frame
@@ -504,7 +504,7 @@ class TrackingStateMachine:
         return det
 
     def step(self, frame_bgr: np.ndarray) -> FrameStateSnapshot:
-        """Advance state machine by one frame and return pose, matches, and diagnostics."""
+        
         self.frame_index += 1
         curr_gray = FramePreprocessor.to_gray(frame_bgr)
         full_det_ran = False
@@ -514,7 +514,7 @@ class TrackingStateMachine:
         blur_score = 0.0
         is_blurred = False
 
-        # --- STATE: SEARCH ---
+        
         if self.state == TrackingState.SEARCH:
             det = self._run_full_detection(frame_bgr, curr_gray)
             full_det_ran = True
@@ -532,7 +532,7 @@ class TrackingStateMachine:
                     curr_gray, self._corners, max_points=self.config.tracker.max_lk_points
                 )
                 self.state = TrackingState.LOCK
-                # In single-frame / snapshot mode (lock<=1 and vote<=1), complete READ immediately
+                
                 if (
                     self.config.tracker.lock_stable_frames <= 1
                     and self.config.tracker.read_vote_frames <= 1
@@ -566,7 +566,7 @@ class TrackingStateMachine:
                     self._init_vote_buffers()
                     self.state = TrackingState.READ
 
-        # --- STATE: LOCK ---
+        
         elif self.state == TrackingState.LOCK:
             ok, new_c, new_gc, inliers, outliers, reproj_err, max_shift = self._track_lk_step(
                 curr_gray
@@ -602,7 +602,7 @@ class TrackingStateMachine:
                     self._init_vote_buffers()
                     self.state = TrackingState.READ
 
-        # --- STATE: READ ---
+        
         elif self.state == TrackingState.READ:
             ok, new_c, new_gc, inliers, outliers, reproj_err, max_shift = self._track_lk_step(
                 curr_gray
@@ -639,7 +639,7 @@ class TrackingStateMachine:
                         self._ref_warped_gray = warped_gray.copy()
                         self._ref_occ_norm_small = None
                     else:
-                        # Subsequent voting frames reuse determined orientation
+                        
                         from .ocr import _rotate_coords_to_canonical, _rotate_image
 
                         rot_img = _rotate_image(warped_gray, self._best_rot_k)
@@ -678,12 +678,12 @@ class TrackingStateMachine:
                             tuple(cell.char for cell in row) for row in voted_preds
                         )
                         if char_matrix != self._last_char_matrix:
-                            # Search on canonical orientation mapped properly via best_rot_k:
-                            # Since voted_preds are in canonical coords, running search on canonical
-                            # finds all words regardless of orientation (as all 8 directions work!).
-                            # Wait: verify! A word written E in rot_k=1 is S in canonical coords —
-                            # all 8 directions are invariant to 90-degree rotations!
-                            # AND cell coordinates remain directly in canonical space!
+                            
+                            
+                            
+                            
+                            
+                            
                             self._word_matches = self.search_engine.search_all(
                                 voted_preds,
                                 self.words,
@@ -706,7 +706,7 @@ class TrackingStateMachine:
                         curr_gray, self._corners, max_points=self.config.tracker.max_lk_points
                     )
 
-        # --- STATE: TRACK ---
+        
         elif self.state == TrackingState.TRACK:
             ok, new_c, new_gc, inliers, outliers, reproj_err, _ = self._track_lk_step(curr_gray)
             if not ok or new_c is None or new_gc is None:
@@ -718,7 +718,7 @@ class TrackingStateMachine:
                 self._H, self._H_inv = self._compute_warp_homography_from_grid_corners(new_gc)
                 self._track_frames_since_sync += 1
 
-                # Periodic zero-drift alignment against reference warped grid (uses ORB, NOT full detection)
+                
                 if (
                     self._track_frames_since_sync >= self.config.tracker.orb_refresh_interval
                     or self._lk_pts.shape[0] < self.config.tracker.min_inliers * 2
@@ -748,7 +748,7 @@ class TrackingStateMachine:
                     )
                     occ_ratio = float(occ_mask.mean())
 
-                    # Sheet replacement check: almost entire board changed simultaneously -> re-search
+                    
                     if (
                         median_ncc < self.config.tracker.sheet_change_corr_thresh
                         and occ_ratio > 0.65
@@ -764,7 +764,7 @@ class TrackingStateMachine:
                         ):
                             self._occluded_mask = occ_mask
 
-                # Re-seed LK points on unoccluded visible paper regions when count dips
+                
                 if self._lk_pts.shape[0] < int(0.65 * self.config.tracker.max_lk_points):
                     self._lk_pts = _seed_lk_points_in_grid(
                         curr_gray,
@@ -775,10 +775,10 @@ class TrackingStateMachine:
                         cell_size=self._cell_size,
                     )
 
-        # --- STATE: LOST ---
+        
         elif self.state == TrackingState.LOST:
             self._lost_count += 1
-            # Attempt quick full re-detection during grace period or reset cleanly to SEARCH
+            
             if self._lost_count >= self.config.tracker.lost_grace_frames:
                 self._corners = None
                 self._grid_corners = None

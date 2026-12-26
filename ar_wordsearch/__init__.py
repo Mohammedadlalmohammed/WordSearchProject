@@ -1,4 +1,4 @@
-"""Real-Time AR Word Search Solver using Classical Computer Vision."""
+
 
 from .config import PipelineConfig
 

@@ -1,4 +1,4 @@
-"""Grid frame detection, perspective rectification, dimension inference, and Neighbor Map (T2)."""
+
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import numpy as np
 from .config import GridConfig
 from .video import FramePreprocessor, downscale_for_detection
 
-# 8-connected neighbor directions: (dr, dc) -> label
+
 DIRECTIONS_8: Dict[Tuple[int, int], str] = {
     (0, 1): "E",
     (0, -1): "W",
@@ -27,18 +27,18 @@ DIRECTIONS_8: Dict[Tuple[int, int], str] = {
 
 @dataclass
 class CellInfo:
-    """Metadata for a single grid cell in warped and frame coordinates."""
+    
 
     row: int
     col: int
     warp_center: Tuple[float, float]
-    warp_bbox: Tuple[int, int, int, int]  # (x0, y0, x1, y1)
+    warp_bbox: Tuple[int, int, int, int]  
     frame_center: Tuple[float, float]
     neighbors: Dict[Tuple[int, int], Tuple[int, int]]
 
 
 class NeighborMap:
-    """2D grid cell topology and coordinate mapping."""
+    
 
     def __init__(
         self,
@@ -97,7 +97,7 @@ class NeighborMap:
         return self.cells[(row, col)]
 
     def update_homography_inv(self, homography_inv: np.ndarray) -> None:
-        """Reproject frame_center of all cells when pose updates during tracking."""
+        
         self.homography_inv = homography_inv.copy()
         centers_warp = np.array(
             [[self.cells[(r, c)].warp_center] for r in range(self.rows) for c in range(self.cols)],
@@ -116,13 +116,13 @@ class NeighborMap:
 
 @dataclass
 class GridDetection:
-    """Result of full grid detection and perspective rectification."""
+    
 
     found: bool
-    corners_frame: Optional[np.ndarray] = None       # (4, 2) float32 TL, TR, BR, BL
-    grid_corners_frame: Optional[np.ndarray] = None  # (4, 2) float32 exact cell-grid corners
-    homography: Optional[np.ndarray] = None          # (3, 3) float64 frame -> warped grid
-    homography_inv: Optional[np.ndarray] = None      # (3, 3) float64 warped grid -> frame
+    corners_frame: Optional[np.ndarray] = None       
+    grid_corners_frame: Optional[np.ndarray] = None  
+    homography: Optional[np.ndarray] = None          
+    homography_inv: Optional[np.ndarray] = None      
     warped_bgr: Optional[np.ndarray] = None
     warped_gray: Optional[np.ndarray] = None
     rows: int = 0
@@ -136,15 +136,15 @@ class GridDetection:
 
 
 def order_corners_clockwise(pts: np.ndarray) -> np.ndarray:
-    """Order 4 quad points consistently as [TL, TR, BR, BL] regardless of rotation."""
+    
     pts = np.asarray(pts, dtype=np.float32).reshape(4, 2)
     center = pts.mean(axis=0)
     angles = np.arctan2(pts[:, 1] - center[1], pts[:, 0] - center[0])
-    # Sort in clockwise image coordinates (increasing angle around centroid:
-    # -3pi/4 is TL, -pi/4 is TR, +pi/4 is BR, +3pi/4 is BL)
+    
+    
     order = np.argsort(angles)
     sorted_pts = pts[order]
-    # Rotate cyclic list so the point closest to top-left (-3pi/4) comes first
+    
     tl_target = -0.75 * math.pi
     diffs = np.abs(np.arctan2(np.sin(angles[order] - tl_target), np.cos(angles[order] - tl_target)))
     start_idx = int(np.argmin(diffs))
@@ -153,7 +153,7 @@ def order_corners_clockwise(pts: np.ndarray) -> np.ndarray:
 
 
 def _is_valid_quad(quad: np.ndarray) -> bool:
-    """Check convexity, non-degeneracy, side-length ratios, and internal angles."""
+    
     if quad.shape != (4, 2) or not cv2.isContourConvex(quad):
         return False
     pts = order_corners_clockwise(quad)
@@ -162,7 +162,7 @@ def _is_valid_quad(quad: np.ndarray) -> bool:
     if min_e < 20.0 or max_e / min_e > 2.6:
         return False
 
-    # Check all internal angles are reasonable (between 35 and 145 degrees)
+    
     for i in range(4):
         p_prev = pts[(i - 1) % 4]
         p_curr = pts[i]
@@ -180,7 +180,7 @@ def _is_valid_quad(quad: np.ndarray) -> bool:
 
 
 def _deduplicate_quads(quads: List[np.ndarray], center_tol: float = 14.0) -> List[np.ndarray]:
-    """Deduplicate nearly identical quadrilateral contours (preferring crisp outer border edge)."""
+    
     unique: List[np.ndarray] = []
     for q in quads:
         qo = order_corners_clockwise(q)
@@ -191,7 +191,7 @@ def _deduplicate_quads(quads: List[np.ndarray], center_tol: float = 14.0) -> Lis
             uc = u.mean(axis=0)
             uarea = float(cv2.contourArea(u))
             if np.linalg.norm(qc - uc) < center_tol and 0.74 <= (qarea / max(uarea, 1.0)) <= 1.35:
-                # Prefer the outer contour of the thick frame border (clean against white paper)
+                
                 if qarea > uarea:
                     unique[i] = qo
                 merged = True
@@ -202,13 +202,13 @@ def _deduplicate_quads(quads: List[np.ndarray], center_tol: float = 14.0) -> Lis
 
 
 def _refine_quad_by_edge_lines(contour: np.ndarray, approx_quad: np.ndarray) -> np.ndarray:
-    """Fit straight lines to contour points along each of the 4 sides and intersect them."""
+    
     pts = contour.reshape(-1, 2).astype(np.float32)
     quad = order_corners_clockwise(approx_quad)
     if len(pts) < 16:
         return quad
 
-    # Assign each contour point to its nearest quad edge
+    
     edge_buckets: List[List[np.ndarray]] = [[], [], [], []]
     for p in pts:
         best_e = 0
@@ -237,7 +237,7 @@ def _refine_quad_by_edge_lines(contour: np.ndarray, approx_quad: np.ndarray) -> 
         vx, vy, x0, y0 = cv2.fitLine(arr, cv2.DIST_L2, 0, 0.01, 0.01).ravel()
         lines.append((float(vx), float(vy), float(x0), float(y0)))
 
-    # Intersect line (e-1) and line (e) to get corner e
+    
     refined = np.zeros((4, 2), dtype=np.float32)
     for e in range(4):
         vx1, vy1, x1, y1 = lines[(e - 1) % 4]
@@ -258,7 +258,7 @@ def _refine_quad_by_edge_lines(contour: np.ndarray, approx_quad: np.ndarray) -> 
 
 
 def _strip_frame_border_components(ink: np.ndarray) -> np.ndarray:
-    """Remove black frame strokes and edge fragments hugging the perimeter of a warped grid."""
+    
     h, w = ink.shape[:2]
     cleaned = ink.copy()
     num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(cleaned, connectivity=8)
@@ -280,7 +280,7 @@ def _strip_frame_border_components(ink: np.ndarray) -> np.ndarray:
             or (x + bw) >= (w - edge_px)
             or (y + bh) >= (h - edge_px)
         )
-        # Remove full-border bars, corner border fragments, or thin strokes flush with outer rim
+        
         if touches_outer_rim:
             in_outer_strip = (
                 cx < 0.032 * w
@@ -312,9 +312,9 @@ def _detect_and_remove_internal_lines(
     min_n: int,
     max_n: int,
 ) -> Tuple[np.ndarray, Optional[Tuple[int, int, Tuple[int, int, int, int]]]]:
-    """Detect internal ruled grid lines if present; return (letter_only_ink, optional (rows, cols, bounds))."""
+    
     h, w = ink.shape[:2]
-    # Light 3x3 dilation connects 1-2px ruled lines across slight sub-pixel tilt without bridging letter gaps
+    
     ink_d = cv2.dilate(ink, np.ones((3, 3), dtype=np.uint8), iterations=1)
     h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(15, w // 4), 1))
     v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, h // 4)))
@@ -322,7 +322,7 @@ def _detect_and_remove_internal_lines(
     h_lines = cv2.morphologyEx(ink_d, cv2.MORPH_OPEN, h_kernel)
     v_lines = cv2.morphologyEx(ink_d, cv2.MORPH_OPEN, v_kernel)
 
-    # Check line projections
+    
     h_proj = (h_lines > 0).mean(axis=1)
     v_proj = (v_lines > 0).mean(axis=0)
 
@@ -337,7 +337,7 @@ def _detect_and_remove_internal_lines(
             else:
                 groups.append([int(idx)])
         centers = [int(round(np.mean(g))) for g in groups]
-        # Strip peaks lying on the outer 3% perimeter (outer frame border, not internal dividers)
+        
         margin = max(4, int(round(0.03 * total_len)))
         internal = [c for c in centers if margin <= c <= (total_len - 1 - margin)]
         filtered: List[int] = []
@@ -351,14 +351,14 @@ def _detect_and_remove_internal_lines(
     ys = _find_internal_peaks(h_proj, h, min_dist=min_step_y)
     xs = _find_internal_peaks(v_proj, w, min_dist=min_step_x)
 
-    # Remove detected straight lines from ink mask so letters remain clean
+    
     line_mask = cv2.bitwise_or(h_lines, v_lines)
     if line_mask.any():
         no_lines = cv2.subtract(ink, line_mask)
     else:
         no_lines = ink
 
-    # Check if internal ys and xs form a regular ruled grid
+    
     if len(ys) >= min_n - 1 and len(xs) >= min_n - 1:
         def _infer_from_internal(coords: List[int], total_len: int) -> Optional[Tuple[int, int, int]]:
             if len(coords) < min_n - 1:
@@ -400,11 +400,11 @@ def _score_1d_periodicity(
     if length < 32 or float(profile.max()) <= 1e-6:
         return min_n, 0, length, 0.0, 0.0
 
-    # Smooth lightly to suppress single-pixel serif spikes
+    
     k = max(3, int(round(length / 160)) | 1)
     smooth = cv2.GaussianBlur(profile.astype(np.float32).reshape(1, -1), (k, 1), 0).ravel()
 
-    # Determine active ink envelope [lx, rx]
+    
     pos = smooth[smooth > 0]
     if pos.size == 0:
         return min_n, 0, length, 0.0, 0.0
@@ -452,12 +452,12 @@ def _score_1d_periodicity(
                 seg = smooth[i0:i1]
                 cell_inks.append(float(seg.mean()))
 
-                # Center band [0.30..0.70]
+                
                 m0 = min(length - 1, max(0, int(round(c0 + 0.30 * pitch))))
                 m1 = min(length, max(m0 + 1, int(round(c0 + 0.70 * pitch))))
                 center_vals.append(float(smooth[m0:m1].mean()))
 
-                # Very middle narrow band [0.44..0.56] to catch N_true/2 harmonic
+                
                 mv0 = min(length - 1, max(0, int(round(c0 + 0.44 * pitch))))
                 mv1 = min(length, max(mv0 + 1, int(round(c0 + 0.56 * pitch))))
                 mid_valley_vals.append(float(smooth[mv0:mv1].min()))
@@ -478,31 +478,31 @@ def _score_1d_periodicity(
             med_cell = float(np.median(cell_inks))
             occupancy = float(np.mean([v > 0.22 * med_cell for v in cell_inks]))
 
-            # Valley depth: 1.0 when dividers hit zero ink and centers have strong ink
+            
             valley_contrast = max(0.0, 1.0 - mean_div / (mean_center + 1e-6))
 
-            # Anti-harmonic check: if mid-cell minimum is very low compared to peak ink,
-            # this N might be half of 2*N!
+            
+            
             mean_mid_min = float(np.mean(mid_valley_vals))
             peak_cell = float(np.percentile(center_vals, 80))
             mid_fill_ratio = min(1.0, mean_mid_min / (0.35 * peak_cell + 1e-6))
 
-            # Connected component alignment: fraction of cells with >= 1 CC center inside [0.15..0.85]
+            
             cc_score = 0.5
             if cc_centers.size >= n:
-                # Assign each CC center to nearest cell index
+                
                 rel = (cc_centers - s0) / pitch
                 in_bounds = rel[(rel >= -0.1) & (rel <= n + 0.1)]
                 if in_bounds.size > 0:
                     idx_cell = np.clip(np.floor(in_bounds).astype(int), 0, n - 1)
                     frac_in_cell = np.abs(in_bounds - (idx_cell + 0.5))
-                    # For true N, centroids cluster tightly near +0.5 inside cells (low mean |frac|)
-                    # For N/2, centroids cluster near +0.25 and +0.75 (high |frac - 0.5|!)
+                    
+                    
                     center_closeness = max(0.0, 1.0 - float(np.mean(frac_in_cell)) * 2.2)
                     unique_cells = len(np.unique(idx_cell)) / float(n)
                     cc_score = 0.55 * unique_cells + 0.45 * center_closeness
 
-            # Combined periodicity score
+            
             score = (
                 0.46 * valley_contrast
                 + 0.22 * occupancy
@@ -531,14 +531,14 @@ def _evaluate_warped_candidate(
     h, w = warped_gray.shape[:2]
     norm = FramePreprocessor.background_normalization(warped_gray)
     ink = FramePreprocessor.binarize(norm, method="adaptive", invert=True, block_size=21, c_val=10)
-    # Check and remove internal ruled grid lines BEFORE stripping frame components
-    # (so ruled grids whose internal lines weld to the outer border keep their line geometry)
+    
+    
     ink_letters, ruled_info = _detect_and_remove_internal_lines(
         ink, config.min_grid_size, config.max_grid_size
     )
     ink_letters = _strip_frame_border_components(ink_letters)
 
-    # Extract letter-like connected components to reject prose text / blanks / margins
+    
     num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(ink_letters, connectivity=8)
     valid_cx: List[float] = []
     valid_cy: List[float] = []
@@ -562,7 +562,7 @@ def _evaluate_warped_candidate(
     if len(heights) < min_expected_letters:
         return 0.0, 0, 0, (0, 0, w, h), False
 
-    # Uniform letter height check (prose with giant titles or mixed widgets has wide IQR)
+    
     med_h = float(np.median(heights))
     iqr_h = float(np.percentile(heights, 75) - np.percentile(heights, 25))
     height_consistency = max(0.0, 1.0 - (iqr_h / max(med_h, 1.0)) * 1.4)
@@ -583,21 +583,21 @@ def _evaluate_warped_candidate(
         rows, y0, y1, score_y, valley_y = _score_1d_periodicity(
             proj_y, cy_arr, config.min_grid_size, config.max_grid_size
         )
-        # Reject prose text / irregular layouts lacking periodic valleys on BOTH axes
+        
         if min(valley_x, valley_y) < 0.45 or min(score_x, score_y) < 0.65:
             return 0.0, 0, 0, (0, 0, w, h), False
         bounds = (x0, y0, x1, y1)
         proj_score = math.sqrt(max(0.0, score_x) * max(0.0, score_y))
 
-    # Reject candidates with large empty margins (typical of outer paper edge enclosing title/word list!)
+    
     span_w_ratio = (x1 - x0) / float(w)
     span_h_ratio = (y1 - y0) / float(h)
     coverage_score = min(1.0, (span_w_ratio * span_h_ratio) / 0.68)
 
-    # Cell occupancy check across the inferred RxC grid
+    
     cell_w = (x1 - x0) / float(max(cols, 1))
     cell_h = (y1 - y0) / float(max(rows, 1))
-    # Reject strongly non-square inferred cells unless perspective aspect caused tiny skew
+    
     if cell_w < 4.0 or cell_h < 4.0:
         return 0.0, 0, 0, bounds, ruled_info is not None
 
@@ -625,7 +625,7 @@ def _evaluate_warped_candidate(
 
 
 class GridDetector:
-    """Detects a printed Word Search grid frame, rectifies perspective, and maps cells (T2)."""
+    
 
     def __init__(self, config: Optional[GridConfig] = None) -> None:
         self.config = config or GridConfig()
@@ -636,8 +636,8 @@ class GridDetector:
         min_area = self.config.min_area_ratio * img_area
         max_area = self.config.max_area_ratio * img_area
 
-        # Gentle 3x3 smoothing preserves thin frame edges on downscaled images;
-        # adaptiveThreshold already handles uneven illumination without BG-norm halos.
+        
+        
         blur = cv2.GaussianBlur(gray_small, (3, 3), 0)
 
         block_sz = max(15, (min(h, w) // 16) | 1)
@@ -647,12 +647,12 @@ class GridDetector:
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
         closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=1)
 
-        # Also extract Canny edges as backup for low-contrast frames
+        
         edges = cv2.Canny(blur, 45, 140)
         edges_dil = cv2.dilate(edges, kernel, iterations=1)
 
         raw_quads: List[np.ndarray] = []
-        # Extract from un-dilated threshold first (most geometrically accurate), then closed & Canny backup
+        
         for use_line_fit, binary_map in ((True, thresh), (True, closed), (False, edges_dil)):
             contours, _ = cv2.findContours(binary_map, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
             contours = sorted(contours, key=cv2.contourArea, reverse=True)[:35]
@@ -679,7 +679,7 @@ class GridDetector:
         frame_bgr: np.ndarray,
         downscale_width: int = 640,
     ) -> GridDetection:
-        """Detect Word Search grid on downscaled frame, refine corners and warp on full frame."""
+        
         small_bgr, scale = downscale_for_detection(frame_bgr, target_width=downscale_width)
         small_gray = FramePreprocessor.to_gray(small_bgr)
         full_gray = FramePreprocessor.to_gray(frame_bgr)
@@ -722,10 +722,10 @@ class GridDetector:
                 reason=f"No valid letter grid found (best_score={best_score:.2f})",
             )
 
-        # Map corners back to full-resolution frame and refine with Sub-pixel accuracy
+        
         corners_full = (best_quad_small / float(scale)).astype(np.float32)
         h_full, w_full = full_gray.shape[:2]
-        # Clamp inside image before cornerSubPix
+        
         corners_full[:, 0] = np.clip(corners_full[:, 0], 1.0, w_full - 2.0)
         corners_full[:, 1] = np.clip(corners_full[:, 1], 1.0, h_full - 2.0)
 
@@ -739,7 +739,7 @@ class GridDetector:
         ).reshape(4, 2)
         refined = order_corners_clockwise(refined)
 
-        # Compute high-res intermediate warp (at 512x512) to extract exact grid bounds cleanly
+        
         inter_size = 512
         dst_inter = np.array(
             [[0, 0], [inter_size, 0], [inter_size, inter_size], [0, inter_size]],
@@ -748,7 +748,7 @@ class GridDetector:
         H_inter = cv2.getPerspectiveTransform(refined, dst_inter)
         warped_inter_gray = cv2.warpPerspective(full_gray, H_inter, (inter_size, inter_size))
 
-        # Re-estimate exact cell bounds on crisp full-resolution warp
+        
         _, rows_hi, cols_hi, bounds_hi, has_lines_hi = _evaluate_warped_candidate(
             warped_inter_gray, self.config
         )
@@ -769,7 +769,7 @@ class GridDetector:
         out_w = cols * cell_size
         out_h = rows * cell_size
 
-        # Compose final homography directly mapping full frame -> square-cell canonical grid (out_w x out_h)
+        
         src_crop = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float32)
         dst_final = np.array([[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]], dtype=np.float32)
         A_crop = cv2.getPerspectiveTransform(src_crop, dst_final)
@@ -779,7 +779,7 @@ class GridDetector:
         warped_bgr = cv2.warpPerspective(frame_bgr, H_final, (out_w, out_h))
         warped_gray = cv2.cvtColor(warped_bgr, cv2.COLOR_BGR2GRAY)
 
-        # Project exact cell-grid corners back into frame space
+        
         grid_corners_frame = cv2.perspectiveTransform(
             dst_final.reshape(-1, 1, 2), H_inv
         ).reshape(4, 2)

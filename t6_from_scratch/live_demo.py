@@ -47,7 +47,7 @@ MORPH_OPS = {
 
 
 def _colorize_labels(labels: np.ndarray, num_labels: int) -> np.ndarray:
-    """Map integer CCL labels to bright BGR colors (0 -> black background)."""
+    
     h, w = labels.shape
     out = np.zeros((h, w, 3), dtype=np.uint8)
     if num_labels <= 1:
@@ -64,12 +64,12 @@ def process_t6_frame(
     template_gray: Optional[np.ndarray] = None,
     panel_size: tuple[int, int] = (320, 240),
 ) -> tuple[np.ndarray, int, float]:
-    """Process one frame through all 4 pure-NumPy T6 modules into a 2x2 BGR dashboard."""
+    
     pw, ph = panel_size
     small_bgr = cv2.resize(frame_bgr, (pw, ph), interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2GRAY)
 
-    # Panel 1 (TL): Pure-NumPy Morphology on adaptive binary mask
+    
     binary = cv2.adaptiveThreshold(
         gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 15, 8
     )
@@ -80,7 +80,7 @@ def process_t6_frame(
         p_morph, f"T6 Morph: {morph_name} (1-4)", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 255, 255), 1, cv2.LINE_AA
     )
 
-    # Panel 2 (TR): Pure-NumPy Two-Pass Connected Components Labeling (8-conn)
+    
     ccl_h, ccl_w = 180, 240
     ccl_bin = cv2.resize(morph_out, (ccl_w, ccl_h), interpolation=cv2.INTER_NEAREST)
     num_labels, labels = connected_components_labeling(ccl_bin, connectivity=8)
@@ -89,7 +89,7 @@ def process_t6_frame(
         p_ccl, f"T6 CCL (8-conn): {num_labels - 1} objs", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1, cv2.LINE_AA
     )
 
-    # Panel 3 (BL): Pure-NumPy Normalized DLT Homography + Vectorized Bilinear Inverse Warp
+    
     src_quad = np.array(
         [[pw * 0.14, ph * 0.16], [pw * 0.86, ph * 0.10], [pw * 0.90, ph * 0.88], [pw * 0.08, ph * 0.82]],
         dtype=np.float64,
@@ -101,7 +101,7 @@ def process_t6_frame(
         p_warp, "T6 DLT + Bilinear Warp", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (80, 255, 120), 1, cv2.LINE_AA
     )
 
-    # Panel 4 (BR): Pure-NumPy FFT+PrefixSum NCC Template Matching
+    
     if template_gray is None:
         ty0, tx0, th, tw = ph // 2 - 20, pw // 2 - 20, 40, 40
         tmpl = gray[ty0 : ty0 + th, tx0 : tx0 + tw]
@@ -119,7 +119,7 @@ def process_t6_frame(
         p_ncc, f"T6 NCC peak={peak_val:.2f} ('t' cap)", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (255, 255, 255), 1, cv2.LINE_AA
     )
 
-    # Assemble 2x2 grid
+    
     top = np.hstack([p_morph, p_ccl])
     bot = np.hstack([p_warp, p_ncc])
     dashboard = np.vstack([top, bot])
@@ -139,7 +139,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     morph_names = list(MORPH_OPS.keys())
-    morph_idx = 2  # start with "opening"
+    morph_idx = 2  
     mirror = args.mirror
     template_gray: Optional[np.ndarray] = None
     frame_dts: Deque[float] = deque(maxlen=30)
